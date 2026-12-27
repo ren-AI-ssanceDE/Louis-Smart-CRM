@@ -72,7 +72,7 @@
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "uuid": "^14.0.0",
-    "vite": "^6.2.3",
+    "vite": "^6.4.6",
     "xlsx": "^0.18.5",
     "zod": "^4.4.3",
     "zod-to-json-schema": "^3.25.2"
@@ -97,7 +97,7 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3",
+    "vite": "^6.4.6",
     "vitest": "^4.1.10"
   },
   "allowScripts": {
