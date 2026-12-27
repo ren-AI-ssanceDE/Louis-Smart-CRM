@@ -354,6 +354,23 @@ export async function ingestFileToRag(
       return;
     }
 
+    // Zentral: bei scope='company' prüfen, ob die Firmen-ID existiert.
+    // Verwaiste Vault-Dateien (gelöschte Firma) würden sonst an der FK scheitern.
+    if (scope === 'company' && associatedId && !isUsingFallback && pool) {
+      try {
+        const companyRes = await pool.query(
+          "SELECT 1 FROM core_registry_companies WHERE id_uuid = $1",
+          [associatedId]
+        );
+        if (companyRes.rows.length === 0) {
+          scope = 'global';
+          associatedId = undefined;
+        }
+      } catch (_) {
+        // Prüf-Fehler nicht eskalieren — INSERT versucht es weiter (bisheriges Verhalten).
+      }
+    }
+
     // Save metadata
     const metadataRecord: LouisAiKnowledgeMetadata = {
       id_uuid: docId,
@@ -372,7 +389,7 @@ export async function ingestFileToRag(
     };
 
     if (isUsingFallback || !pool) {
-      fallbackStore.louisAiKnowledgeMetadata.push(metadataRecord);
+      (fallbackStore.louisAiKnowledgeMetadata || []).push(metadataRecord);
       saveFallbackStore();
     } else {
       await pool.query(
@@ -505,7 +522,7 @@ export async function forceManualIngest(
       if (!fallbackStore.louisAiKnowledgeMetadata) {
         fallbackStore.louisAiKnowledgeMetadata = [];
       }
-      fallbackStore.louisAiKnowledgeMetadata.push(metadataRecord);
+      (fallbackStore.louisAiKnowledgeMetadata || []).push(metadataRecord);
       saveFallbackStore();
     } else {
       await pool.query(
@@ -1111,7 +1128,7 @@ ${attachmentsText}`;
         if (isUsingFallback || !pool) {
           instance = fallbackStore.workflowInstances?.find(
             (i: { id_uuid?: string }) => i.id_uuid === workflowInstanceId
-          );
+          ) ?? null;
         } else {
           const res = await pool.query("SELECT * FROM sys_louis_ai_workflow_instances WHERE id_uuid = $1", [workflowInstanceId]);
           if (res.rows.length > 0) instance = res.rows[0];
@@ -1126,7 +1143,7 @@ ${attachmentsText}`;
             if (isUsingFallback || !pool) {
               workflow = fallbackStore.customWorkflows?.find(
                 (w: { id_uuid?: string }) => w.id_uuid === instance.workflow_id
-              );
+              ) ?? null;
             } else {
               const res = await pool.query("SELECT * FROM sys_louis_ai_custom_workflows WHERE id_uuid = $1", [instance.workflow_id]);
               if (res.rows.length > 0) workflow = res.rows[0];
@@ -1179,7 +1196,7 @@ ${attachmentsText}`;
           let contactName = "Kontakt";
           if (isUsingFallback || !pool) {
             const foundContact = fallbackStore.contacts?.find(
-              (c: { email_address?: string; tenant_id?: string }) => 
+              (c) => 
                 c.email_address?.toLowerCase() === email && 
                 (c.tenant_id === tenantId || c.tenant_id === '1')
             );
@@ -1207,7 +1224,7 @@ ${attachmentsText}`;
           let companyName = "Unternehmen";
           if (isUsingFallback || !pool) {
             const foundCompany = fallbackStore.companies?.find(
-              (co: { email_address?: string; tenant_id?: string }) => 
+              (co) => 
                 co.email_address?.toLowerCase() === email && 
                 (co.tenant_id === tenantId || co.tenant_id === '1')
             );

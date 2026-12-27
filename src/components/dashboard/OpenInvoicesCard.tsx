@@ -104,7 +104,7 @@ export const OpenInvoicesCard: React.FC<OpenInvoicesCardProps> = ({ onNavigate }
                   key={inv.id_uuid}
                   onClick={() => {
                     if (onNavigate) {
-                      localStorage.setItem('open_invoice_id', inv.id_uuid);
+                      localStorage.setItem('open_invoice_id', inv.id_uuid ?? '');
                       onNavigate('invoices');
                     }
                   }}
@@ -125,7 +125,7 @@ export const OpenInvoicesCard: React.FC<OpenInvoicesCardProps> = ({ onNavigate }
                         {t('open_invoices_card.due_date', { defaultValue: 'Fälligkeit' })}
                       </span>
                       <span className={`text-xs font-semibold mt-0.5 ${overdue ? 'text-red-400' : 'text-slate-300'}`}>
-                        {formatDate(inv.due_date)}
+                        {formatDate(inv.due_date ?? undefined)}
                       </span>
                     </div>
 

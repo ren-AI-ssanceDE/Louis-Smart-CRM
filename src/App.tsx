@@ -16,16 +16,45 @@ import { Council } from './pages/Council';
 import { Login } from './components/Login';
 import { useTranslation } from 'react-i18next';
 import { Toaster } from 'sonner';
+import { useUiPlugins, PluginMount } from './plugins/sdk';
+import { PluginNavParams } from './plugins/sdk';
+import { nextNavRequest, parseNavTarget, NavRequest } from './plugins/navigation';
+import { PluginErrorBoundary } from './plugins/PluginErrorBoundary';
+import { toast } from 'sonner';
+import i18next from 'i18next';
 import './i18n/config';
 
-function AppContent() {
+export function AppContent() {
   const { t } = useTranslation('common');
   const { data: sessionData, isLoading, refetch } = trpc.getSession.useQuery();
-  const [activeTab, setActiveTab] = React.useState('dashboard');
+  // Navigation mit Ziel, Parametern und Laufnummer.
+  const [nav, setNav] = React.useState<NavRequest>({ tab: 'dashboard', params: {}, seq: 0 });
+  const activeTab = nav.tab;
   const [timezone, setTimezone] = React.useState('Europe/Berlin');
   const [isLouisAiOpen, setIsLouisAiOpen] = React.useState(false);
   const [panelWidth, setPanelWidth] = React.useState(500);
   const [isResizing, setIsResizing] = React.useState(false);
+  const { pages: pluginPages, dashboardCards: pluginCards, adminTabs: pluginAdminTabs } = useUiPlugins();
+
+  const pluginSeitenIds = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    pluginSeitenIds.current = new Set(pluginPages.map((p) => p.id));
+  }, [pluginPages]);
+
+  // Interner Weg (Seitenleiste, bestehende Meldungen): ohne Zielpruefung, stabile Identitaet.
+  const zeigeFlaeche = React.useCallback((ziel: string, parameter?: PluginNavParams) => {
+    setNav((vorher) => nextNavRequest(vorher, ziel, parameter));
+  }, []);
+
+  // Weg fuer Plugin-Flaechen: nur gepruefte Ziele, Unbekanntes bleibt folgenlos.
+  const navigate = React.useCallback((ziel: string, parameter?: PluginNavParams) => {
+    const geprueft = parseNavTarget(ziel, pluginSeitenIds.current);
+    if (!geprueft) {
+      toast.error(i18next.t('common:nav_target_unknown'));
+      return;
+    }
+    zeigeFlaeche(geprueft, parameter);
+  }, [zeigeFlaeche]);
 
   React.useEffect(() => {
     if (!isResizing) return;
@@ -73,16 +102,23 @@ function AppContent() {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
     if (tabParam) {
-      setActiveTab(tabParam);
+      zeigeFlaeche(tabParam);
     }
 
+    // Der bestehende Meldeweg laeuft in DENSELBEN Handler.
+    // Er nimmt weiterhin einen Text; seit der Vernetzung auch { tab, params }.
     const handleNavigate = (e: Event) => {
-      const customEvent = e as CustomEvent<string>;
-      if (customEvent.detail) {
-        if (customEvent.detail === 'louis-ai') {
-          setIsLouisAiOpen(true);
-        } else {
-          setActiveTab(customEvent.detail);
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (typeof detail === 'string') {
+        if (detail === 'louis-ai') setIsLouisAiOpen(true);
+        else zeigeFlaeche(detail);
+        return;
+      }
+      if (detail && typeof detail === 'object') {
+        const anfrage = detail as { tab?: unknown; params?: unknown };
+        if (typeof anfrage.tab === 'string' && anfrage.tab.length > 0) {
+          if (anfrage.tab === 'louis-ai') setIsLouisAiOpen(true);
+          else zeigeFlaeche(anfrage.tab, anfrage.params as PluginNavParams | undefined);
         }
       }
     };
@@ -93,18 +129,29 @@ function AppContent() {
       document.removeEventListener('mousedown', handleDocumentClick);
       window.removeEventListener('navigate-to-tab', handleNavigate);
     };
-  }, []);
+  }, [zeigeFlaeche]);
 
   const renderContent = () => {
+    if (activeTab.startsWith('plugin:')) {
+      const pluginId = activeTab.slice('plugin:'.length);
+      const def = pluginPages.find((p) => p.id === pluginId);
+      if (def) {
+        return (
+          <PluginErrorBoundary pluginId={def.id}>
+            <PluginMount definition={def} navigate={navigate} params={nav.params} />
+          </PluginErrorBoundary>
+        );
+      }
+    }
     switch (activeTab) {
-      case 'dashboard': return <Dashboard onNavigate={setActiveTab} />;
-      case 'companies': return <Companies />;
-      case 'contacts': return <Contacts />;
-      case 'invoices': return <Invoices />;
-      case 'offers': return <Offers />;
-      case 'kanban': return <Kanban />;
-      case 'council': return <Council />;
-      case 'admin': return <Admin timezone={timezone} setTimezone={setTimezone} />;
+      case 'dashboard': return <Dashboard onNavigate={navigate} pluginCards={pluginCards} />;
+      case 'companies': return <Companies openRecord={{ id: nav.params.id, seq: nav.seq }} />;
+      case 'contacts': return <Contacts openRecord={{ id: nav.params.id, seq: nav.seq }} />;
+      case 'invoices': return <Invoices openRecord={{ id: nav.params.id, seq: nav.seq }} />;
+      case 'offers': return <Offers openRecord={{ id: nav.params.id, seq: nav.seq }} />;
+      case 'kanban': return <Kanban openRecord={{ board: nav.params.board, card: nav.params.card, seq: nav.seq }} />;
+      case 'council': return <Council openRecord={{ id: nav.params.id, seq: nav.seq }} />;
+      case 'admin': return <Admin timezone={timezone} setTimezone={setTimezone} pluginAdminTabs={pluginAdminTabs} params={nav.params} />;
       default: return (
         <div className="flex items-center justify-center h-full text-slate-400 italic">
           {t('module_not_implemented', { tab: activeTab })}
@@ -133,10 +180,11 @@ function AppContent() {
     <div className="flex h-screen bg-primary-dark font-sans text-neutral-white antialiased overflow-hidden">
       <Sidebar 
         activeTab={activeTab} 
-        setActiveTab={setActiveTab} 
+        setActiveTab={zeigeFlaeche} 
         timezone={timezone} 
         isLouisAiOpen={isLouisAiOpen}
         setIsLouisAiOpen={setIsLouisAiOpen}
+        pluginMenuItems={pluginPages.map((p) => ({ id: `plugin:${p.id}`, label: p.title || p.id }))}
       />
       
       <main className="flex-1 h-full overflow-y-auto p-4 sm:p-6 md:p-8 relative no-scrollbar">

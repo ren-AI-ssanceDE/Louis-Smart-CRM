@@ -4,20 +4,24 @@ import { Contact as ContactIcon, Plus, Phone, Mail, Link as LinkIcon, Building2,
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { cn } from '../lib/utils';
-import { Contact, Company } from '../types';
 import { trpc } from '../lib/trpc';
 import { Dialog } from '../components/ui/Dialog';
 import { MailDialog } from '../components/MailDialog';
 
 import { ContactProfile } from '../components/ContactProfile';
 import { FileBrowser } from '../components/FileBrowser';
-import { ContactSchema } from '../lib/schemas';
+import { ContactSchema, ContactFullSchema } from '../lib/schemas';
 import { z } from 'zod';
 
-export const Contacts = () => {
+type ContactFull = z.infer<typeof ContactFullSchema>;
+
+// von aussen angesprungener Datensatz.
+type OpenRecord = { id?: string; seq: number };
+
+export const Contacts = ({ openRecord }: { openRecord?: OpenRecord }) => {
   const { t, i18n } = useTranslation(['contacts', 'common', 'companies', 'dashboard', 'validation_errors']);
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
-  const [selectedContact, setSelectedContact] = React.useState<Contact | null>(null);
+  const [selectedContact, setSelectedContact] = React.useState<ContactFull | null>(null);
   const [isEditing, setIsEditing] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
@@ -59,6 +63,23 @@ export const Contacts = () => {
 
   const loading = loadingContacts || loadingCompanies;
 
+  // Kontakt ueber seine Kennung oeffnen.
+  // Erst oeffnen, wenn die Liste geladen ist — sonst waere jeder Klick beim Laden "nicht gefunden".
+  const geoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.id || geoeffnet.current === openRecord.seq) return;
+    const treffer = contacts.find((c) => c.id_uuid === openRecord.id);
+    if (treffer) {
+      geoeffnet.current = openRecord.seq;
+      handleOpenProfile(treffer as ContactFull);
+      return;
+    }
+    if (!loading) {
+      geoeffnet.current = openRecord.seq;
+      toast.error(t('common:record_not_found'));
+    }
+  }, [openRecord?.seq, contacts, loading]);
+
   const displayColumns = React.useMemo(() => {
     if (myCompany?.contacts_display_columns_json) {
       try {
@@ -85,7 +106,7 @@ export const Contacts = () => {
     }
   };
 
-  const renderCell = (colKey: string, contact: Contact) => {
+  const renderCell = (colKey: string, contact: ContactFull) => {
     switch (colKey) {
       case 'responsible':
         return (
@@ -162,7 +183,7 @@ export const Contacts = () => {
                     const companiesList = await utils.client.getCompanies.query();
                     const match = companiesList.find(c => c.full_legal_name?.toLowerCase() === contact.company_name?.toLowerCase());
                     if (match) {
-                      localStorage.setItem('open_company_id', match.id_uuid);
+                      localStorage.setItem('open_company_id', match.id_uuid ?? '');
                     }
                   } catch (_) {}
                 }
@@ -328,7 +349,7 @@ export const Contacts = () => {
     }
   });
 
-  const exportContactToCSV = (cont: Contact) => {
+  const exportContactToCSV = (cont: ContactFull) => {
     const headers = [
       "ID",
       t('contacts:fields.first_name', { defaultValue: 'Vorname' }),
@@ -408,7 +429,7 @@ export const Contacts = () => {
     document.body.removeChild(link);
   };
 
-  const handleOpenProfile = (contact: Contact) => {
+  const handleOpenProfile = (contact: ContactFull) => {
     setSelectedContact(contact);
     setIsEditing(true);
     setIsDialogOpen(true);
@@ -471,7 +492,7 @@ export const Contacts = () => {
       if (selectedContact) {
         updateContactMutation.mutate({ 
           ...validatedData, 
-          id_uuid: selectedContact.id_uuid,
+          id_uuid: selectedContact.id_uuid ?? '',
           last_updated_at_utc: selectedContact.updated_at_utc
         });
       } else {
@@ -1109,7 +1130,7 @@ export const Contacts = () => {
                           <div className="bg-primary-dark border-2 border-white/5 p-6 rounded-xl">
                             <FileBrowser 
                               type="contacts" 
-                              id={selectedContact.id_uuid} 
+                              id={selectedContact.id_uuid ?? ''} 
                               name={selectedContact.full_legal_name || `${selectedContact.first_name || ''} ${selectedContact.last_name || ''}`.trim() || t('contacts:unknown_fallback', { defaultValue: 'Unbekannter Kontakt' })} 
                             />
                           </div>

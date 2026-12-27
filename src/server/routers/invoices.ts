@@ -264,7 +264,7 @@ export const invoicesRouter = router({
           saveFallbackStore();
           
           await logAuditEvent({
-            tenantId: ctx.tenantId,
+            tenantId: ctx.tenantId ?? "1",
             eventType: 'CREATE',
             entityType: 'INVOICE',
             entityId: id,
@@ -273,9 +273,9 @@ export const invoicesRouter = router({
           });
           
           // Automatically generate PDF and XML on disk for File Manager
-          await generateInvoiceFilesOnDisk(id, ctx.tenantId);
+          await generateInvoiceFilesOnDisk(id, ctx.tenantId ?? "1");
 
-          workflowEventBus.emitEvent(ctx.tenantId, 'invoice.created', {
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.created', {
             id_uuid: id,
             invoice_number: computedInvoiceNumber,
             total_gross_amount: input.total_gross_amount,
@@ -312,7 +312,7 @@ export const invoicesRouter = router({
         );
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'CREATE',
           entityType: 'INVOICE',
           entityId: id,
@@ -321,9 +321,9 @@ export const invoicesRouter = router({
         });
 
         // Automatically generate PDF and XML on disk for File Manager
-        await generateInvoiceFilesOnDisk(id, ctx.tenantId);
+        await generateInvoiceFilesOnDisk(id, ctx.tenantId ?? "1");
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'invoice.created', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.created', {
           id_uuid: id,
           invoice_number: computedInvoiceNumber,
           total_gross_amount: input.total_gross_amount,
@@ -379,7 +379,7 @@ export const invoicesRouter = router({
           saveFallbackStore();
           
           await logAuditEvent({
-            tenantId: ctx.tenantId,
+            tenantId: ctx.tenantId ?? "1",
             eventType: 'CREATE_DRAFT',
             entityType: 'INVOICE',
             entityId: id,
@@ -410,7 +410,7 @@ export const invoicesRouter = router({
         ]);
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'CREATE_DRAFT',
           entityType: 'INVOICE',
           entityId: id,
@@ -437,7 +437,7 @@ export const invoicesRouter = router({
         
         let draft: Invoice | null = null;
         if (isUsingFallback) {
-          draft = fallbackStore.invoices.find(i => i.id_uuid === id_uuid) || null;
+          draft = (fallbackStore.invoices.find(i => i.id_uuid === id_uuid) as Invoice) || null;
         } else {
           const draftRes = await pool.query(
             "SELECT * FROM fiscal_billing_invoices WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1') LIMIT 1",
@@ -571,7 +571,7 @@ export const invoicesRouter = router({
         }
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'FINALIZE_DRAFT',
           entityType: 'INVOICE',
           entityId: id_uuid,
@@ -579,15 +579,15 @@ export const invoicesRouter = router({
           actorIdentity: ctx.session?.user?.email || 'unknown'
         });
 
-        await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId);
+        await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId ?? "1");
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'invoice.status_updated', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.status_updated', {
           id_uuid,
           payment_status: 'issued',
           invoice_number: computedInvoiceNumber
         });
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'invoice.created', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.created', {
           id_uuid: id_uuid,
           invoice_number: computedInvoiceNumber,
           total_gross_amount: draft.total_gross_amount,
@@ -616,18 +616,21 @@ export const invoicesRouter = router({
         const { id_uuid, ...data } = input;
 
       // 1. Fetch current (soon-to-be old) invoice from DB or fallbackStore BEFORE doing update so we can delete its old files on disk
-      let oldInvoice: (Invoice & { entityType?: string; entityId?: string; entityName?: string; co_name?: string; ct_name?: string }) | null = null;
+      type InvoiceRecipientContext = Invoice & { entityType?: string; entityId?: string; entityName?: string; co_name?: string; ct_name?: string };
+      let oldInvoice: InvoiceRecipientContext | null = null;
       if (isUsingFallback) {
         const found = fallbackStore.invoices.find(i => i.id_uuid === id_uuid);
         if (found) {
-          oldInvoice = { ...found } as typeof oldInvoice;
+          oldInvoice = { ...found } as InvoiceRecipientContext;
           if (oldInvoice.associated_company_id) {
-            const co = fallbackStore.companies.find(c => c.id_uuid === oldInvoice.associated_company_id);
+            const companyId = oldInvoice.associated_company_id;
+            const co = fallbackStore.companies.find(c => c.id_uuid === companyId);
             oldInvoice.entityType = "companies";
             oldInvoice.entityId = co?.id_uuid;
             oldInvoice.entityName = co?.full_legal_name;
           } else if (oldInvoice.associated_contact_id) {
-            const ct = fallbackStore.contacts.find(c => c.id_uuid === oldInvoice.associated_contact_id);
+            const contactId = oldInvoice.associated_contact_id;
+            const ct = fallbackStore.contacts.find(c => c.id_uuid === contactId);
             oldInvoice.entityType = "contacts";
             oldInvoice.entityId = ct?.id_uuid;
             oldInvoice.entityName = ct?.full_legal_name;
@@ -644,7 +647,7 @@ export const invoicesRouter = router({
           WHERE i.id_uuid = $1 AND (i.tenant_id = $2 OR i.tenant_id = '1')
         `, [id_uuid, ctx.tenantId]);
         if (oldRes.rows.length > 0) {
-          oldInvoice = oldRes.rows[0];
+          oldInvoice = oldRes.rows[0] as InvoiceRecipientContext;
           if (oldInvoice.associated_company_id) {
             oldInvoice.entityType = "companies";
             oldInvoice.entityId = oldInvoice.associated_company_id;
@@ -719,7 +722,7 @@ export const invoicesRouter = router({
           saveFallbackStore();
           
           await logAuditEvent({
-            tenantId: ctx.tenantId,
+            tenantId: ctx.tenantId ?? "1",
             eventType: 'UPDATE',
             entityType: 'INVOICE',
             entityId: id_uuid,
@@ -729,10 +732,10 @@ export const invoicesRouter = router({
 
           // Generate/update PDF & XML on disk
           if (fallbackStore.invoices[idx].payment_status !== 'draft') {
-            await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId);
+            await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId ?? "1");
           }
         }
-        workflowEventBus.emitEvent(ctx.tenantId, 'invoice.status_changed', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.status_changed', {
           id_uuid,
           invoice_number: data.invoice_number,
           payment_status: data.payment_status,
@@ -777,7 +780,7 @@ export const invoicesRouter = router({
       ]);
 
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'UPDATE',
         entityType: 'INVOICE',
         entityId: id_uuid,
@@ -787,10 +790,10 @@ export const invoicesRouter = router({
 
       // Generate/update PDF & XML on disk
       if (data.payment_status !== 'draft') {
-        await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId);
+        await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId ?? "1");
       }
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'invoice.status_changed', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.status_changed', {
         id_uuid,
         invoice_number: data.invoice_number,
         payment_status: data.payment_status,
@@ -799,7 +802,7 @@ export const invoicesRouter = router({
         associated_contact_id: data.associated_contact_id
       });
       // Generisches Update-Event (Workflows, die jedes Update triggern wollen)
-      workflowEventBus.emitEvent(ctx.tenantId, 'invoice.updated', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.updated', {
         id_uuid,
         invoice_number: data.invoice_number,
         payment_status: data.payment_status,
@@ -827,7 +830,7 @@ export const invoicesRouter = router({
     .output(z.object({ success: z.boolean(), path: z.string().optional(), xmlEmbedded: z.boolean().optional(), error: z.string().optional() }))
     .mutation(async ({ input, ctx }) => {
       try {
-        await generateInvoiceFilesOnDisk(input.invoiceId, ctx.tenantId, input.locale);
+        await generateInvoiceFilesOnDisk(input.invoiceId, ctx.tenantId ?? "1", input.locale);
         return { success: true, xmlEmbedded: true };
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : String(err);
@@ -846,8 +849,8 @@ export const invoicesRouter = router({
       let allInvoices: Invoice[] = [];
 
       if (isUsingFallback) {
-        targetInvoice = fallbackStore.invoices.find(i => i.id_uuid === id_uuid) || null;
-        allInvoices = fallbackStore.invoices || [];
+        targetInvoice = (fallbackStore.invoices.find(i => i.id_uuid === id_uuid) as Invoice) || null;
+        allInvoices = (fallbackStore.invoices || []) as Invoice[];
       } else {
         const targetRes = await pool.query(
           "SELECT * FROM fiscal_billing_invoices WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1') LIMIT 1",
@@ -926,7 +929,7 @@ export const invoicesRouter = router({
         entityId = targetInvoice.associated_contact_id;
         if (isUsingFallback) {
           const ct = fallbackStore.contacts.find(c => c.id_uuid === entityId);
-          entityName = ct ? ct.full_legal_name : null;
+          entityName = ct ? (ct.full_legal_name ?? null) : null;
         } else {
           const ctRes = await pool.query("SELECT full_legal_name FROM core_registry_contacts WHERE id_uuid = $1 LIMIT 1", [entityId]);
           entityName = ctRes.rows[0]?.full_legal_name || null;
@@ -975,7 +978,7 @@ export const invoicesRouter = router({
 
       // 5. Post to audited system logs
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'DELETE',
         entityType: 'INVOICE',
         entityId: id_uuid,
@@ -983,7 +986,7 @@ export const invoicesRouter = router({
         actorIdentity: ctx.session?.user?.email || 'unknown'
       });
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'invoice.status_changed', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.status_changed', {
         id_uuid,
         invoice_number: targetInvoice.invoice_number,
         payment_status: 'deleted'
@@ -1006,7 +1009,7 @@ export const invoicesRouter = router({
       // 1. Fetch the target invoice
       let targetInvoice: Invoice | null = null;
       if (isUsingFallback) {
-        targetInvoice = fallbackStore.invoices.find(i => i.id_uuid === id_uuid) || null;
+        targetInvoice = (fallbackStore.invoices.find(i => i.id_uuid === id_uuid) as Invoice) || null;
       } else {
         const targetRes = await pool.query(
           "SELECT * FROM fiscal_billing_invoices WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1') LIMIT 1",
@@ -1074,7 +1077,7 @@ export const invoicesRouter = router({
 
       // 4. Log audit log
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'UPDATE',
         entityType: 'INVOICE',
         entityId: id_uuid,
@@ -1083,7 +1086,7 @@ export const invoicesRouter = router({
       });
 
       // 5. Regenerate files on disk to reflect the update and ensure files exist
-      await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId);
+      await generateInvoiceFilesOnDisk(id_uuid, ctx.tenantId ?? "1");
 
       const paidPayload: InvoicePaidPayload = {
         id_uuid,
@@ -1099,9 +1102,9 @@ export const invoicesRouter = router({
         associated_contact_id: targetInvoice.associated_contact_id || null
       };
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'invoice.paid', paidPayload);
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.paid', paidPayload);
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'invoice.finalized', { 
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'invoice.finalized', { 
         id_uuid, 
         payment_date, 
         payment_method, 

@@ -1,27 +1,63 @@
 // Secret-Verschlüsselung (Task C.3, Plan 2026-08-19)
 // ⚠️ 2026-08-19: auth_token_encrypted war KLARTEXT (Spaltenname suggerierte nur Verschlüsselung).
 // Echte AES-256-GCM-Verschlüsselung mit Magic-Prefix "lv1:" für idempotente Migration (C.3b).
-// Schlüssel: Container-Env LOUIS_SECRET_KEY (Secret, NICHT User-konfigurierbar — kein Regel-12-Wert).
-// Dev-Fallback NUR für Fallback-Modus/Tests (stabiler Hash) — Produktion MUSS den Env-Key setzen.
+// Schlüssel-Priorität: (1) Env LOUIS_SECRET_KEY, (2) Key-Datei (automatisch generiert + persistent;
+// Pfad über LOUIS_SECRET_KEY_FILE, sonst ~/.louis-crm/louis-secret.key — plattformunabhängig),
+// (3) Dev-Fallback nur, wenn keine der beiden verfügbar ist.
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
 
 const MAGIC = "lv1:";
 const ALGO = "aes-256-gcm";
 const IV_LEN = 12;
 const TAG_LEN = 16;
+const DEV_FALLBACK_SECRET = "louis-dev-fallback-key-2026";
+const DEFAULT_KEY_FILE = path.join(os.homedir(), ".louis-crm", "louis-secret.key");
 
 let warnedDevKey = false;
+
+function deriveKey(secret: string): Buffer {
+  return crypto.createHash("sha256").update(secret).digest();
+}
+
+// Liest den Schlüssel aus der Datei oder erzeugt ihn einmalig (0o600) — persistent. Bei
+// Fehlern (kein Dateisystem/Schreibrecht) → null → Dev-Fallback.
+function readOrCreateKeyFile(filePath: string): string | null {
+  try {
+    if (fs.existsSync(filePath)) {
+      const existing = fs.readFileSync(filePath, "utf8").trim();
+      if (existing.length > 0) return existing;
+    }
+    const secret = crypto.randomBytes(32).toString("hex");
+    fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(filePath, secret, { encoding: "utf8", mode: 0o600 });
+    return secret;
+  } catch {
+    return null;
+  }
+}
 
 function getKey(): Buffer {
   const env = process.env.LOUIS_SECRET_KEY;
   if (env && env.length > 0) {
-    return crypto.createHash("sha256").update(env).digest();
+    return deriveKey(env);
+  }
+  const keyFile = process.env.LOUIS_SECRET_KEY_FILE;
+  // Datei-Pfad nur im Produktionsbetrieb oder bei explizitem Pfad nutzen — im
+  // Entwicklungs-/Fallback-Modus ohne Pfad direkt auf den Dev-Fallback (kein Dateisystem-Zugriff).
+  if (keyFile || process.env.NODE_ENV === "production") {
+    const fileSecret = readOrCreateKeyFile(keyFile || DEFAULT_KEY_FILE);
+    if (fileSecret) {
+      return deriveKey(fileSecret);
+    }
   }
   if (!warnedDevKey) {
     warnedDevKey = true;
-    console.warn("[MCP Secrets] LOUIS_SECRET_KEY ist NICHT gesetzt — Dev-Fallback-Key wird verwendet (nur für Tests/Fallback-Modus, NICHT für Produktion!)");
+    console.warn("[MCP Secrets] Kein Verschlüsselungs-Key verfügbar — Dev-Fallback-Key wird verwendet (nur für den Fallback-Modus ohne persistenten Key, NICHT für Produktion!)");
   }
-  return crypto.createHash("sha256").update("louis-dev-fallback-key-2026").digest();
+  return deriveKey(DEV_FALLBACK_SECRET);
 }
 
 /** True, wenn der Wert bereits verschlüsselt ist (Magic-Prefix). */
@@ -41,6 +77,19 @@ export function encryptSecret(plain: string | null | undefined): string | null {
   return MAGIC + Buffer.concat([iv, tag, enc]).toString("base64");
 }
 
+// Ein falscher Schlüssel darf nicht wie falsche Zugangsdaten aussehen: einmal je Schlüssel
+// wird protokolliert, dass ein gespeicherter Wert nicht entschlüsselbar ist (ohne Wert, ohne Chiffrat).
+const warnedKeyFingerprints = new Set<string>();
+
+function warnDecryptFailure(key: Buffer): void {
+  const fingerprint = crypto.createHash("sha256").update(key).digest("hex").slice(0, 8);
+  if (warnedKeyFingerprints.has(fingerprint)) return;
+  warnedKeyFingerprints.add(fingerprint);
+  console.warn(
+    `[MCP Secrets] Gespeicherter Wert ist mit dem aktuellen Schlüssel nicht entschlüsselbar (Schlüssel-Fingerabdruck ${fingerprint}). Der Rohwert wird unverändert zurückgegeben — Schlüssel prüfen (LOUIS_SECRET_KEY / LOUIS_SECRET_KEY_FILE).`
+  );
+}
+
 /** Entschlüsselt mit explizitem Key (Rotation: Legacy-Key → neuer Key, Skript migrate-mcp-secrets.ts). */
 export function decryptSecretWithKey(stored: string | null | undefined, key: Buffer): string {
   if (stored === null || stored === undefined || stored === "") return "";
@@ -54,6 +103,7 @@ export function decryptSecretWithKey(stored: string | null | undefined, key: Buf
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   } catch {
+    warnDecryptFailure(key);
     return stored; // fail-safe: Wert durchreichen statt werfen
   }
 }

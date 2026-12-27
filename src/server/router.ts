@@ -13,6 +13,7 @@ import { kanbanRouter } from "./routers/kanban.js";
 import { mcpClientRouter } from "./routers/mcpClient.js";
 import { mcpExecutionRouter } from "./routers/mcpExecution.js";
 import { agentJobsRouter } from "./routers/agentJobs.js";
+import { uiPluginsRouter } from "./routers/uiPlugins.js";
 
 export const appRouter = mergeRouters(
   companiesRouter,
@@ -28,7 +29,8 @@ export const appRouter = mergeRouters(
   kanbanRouter,
   mcpClientRouter,
   mcpExecutionRouter,
-  agentJobsRouter
+  agentJobsRouter,
+  uiPluginsRouter
 );
 
 export type AppRouter = typeof appRouter;

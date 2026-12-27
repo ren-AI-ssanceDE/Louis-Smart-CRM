@@ -266,7 +266,7 @@ export const CouncilSettingsTab = () => {
                     <label className="block text-[11px] font-bold font-mono text-slate-400 uppercase tracking-wider mb-1">{t('admin:council_settings_tab.provider_type', { defaultValue: 'Provider-Typ' })}</label>
                     <select
                       value={provider.provider_type}
-                      onChange={(e) => handleUpdateProvider(provider.id_uuid, 'provider_type', e.target.value)}
+                      onChange={(e) => handleUpdateProvider(provider.id_uuid, 'provider_type', e.target.value as CouncilProvider['provider_type'])}
                       className="w-full bg-slate-800/50 border border-white/5 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent-orange/50"
                     >
                       <option value="gemini">Google Gemini</option>

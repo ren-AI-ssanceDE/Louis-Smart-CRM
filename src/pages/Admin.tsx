@@ -25,10 +25,13 @@ import {
   Clock,
   HelpCircle,
   BookOpen,
+  Puzzle,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../lib/utils';
 import { trpc } from '../lib/trpc';
+import { PluginDefinition, PluginMount } from '../plugins/sdk';
+import { PluginErrorBoundary } from '../plugins/PluginErrorBoundary';
 
 import { AuditLogTable } from '../components/admin/AuditLogTable';
 import { ConnectionsTab } from '../components/admin/ConnectionsTab';
@@ -48,8 +51,14 @@ import { GovernanceRulesTab } from '../components/admin/GovernanceRulesTab';
 import { AiQuestionsTab } from '../components/admin/AiQuestionsTab';
 import { TokenUsageTab } from '../components/admin/TokenUsageTab';
 import { SkillsTab } from '../components/admin/SkillsTab';
+import { PluginsTab } from '../components/admin/PluginsTab';
 
-export const Admin = ({ timezone, setTimezone }: { timezone: string, setTimezone: (tz: string) => void }) => {
+// Modul-Konstante: stabile Identitaet fuer den Plugin-Kontext im Admin-Bereich.
+const navigateToTab = (tab: string, params?: Record<string, string>) => {
+  window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: { tab, params } }));
+};
+
+export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { timezone: string, setTimezone: (tz: string) => void, pluginAdminTabs?: PluginDefinition[], params?: Record<string, string> }) => {
   const { t } = useTranslation();
   const [activeSubTab, setActiveSubTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -172,7 +181,15 @@ export const Admin = ({ timezone, setTimezone }: { timezone: string, setTimezone
     },
     { id: 'logs', label: t('admin.tabs.logs', { defaultValue: 'Audit-Protokolle' }), icon: Activity },
     { id: 'licenses', label: t('admin.tabs.licenses', { defaultValue: 'Lizenzen & Credits' }), icon: ShieldCheck },
+    { id: 'plugins', label: t('admin:plugins.title', { defaultValue: 'UI-Plugins' }), icon: Puzzle },
   ];
+
+  // UI-Plugin-SDK (): Plugin-adminTab-Areas als zusätzliche Admin-Tabs.
+  if (pluginAdminTabs && pluginAdminTabs.length > 0) {
+    for (const def of pluginAdminTabs) {
+      adminTabs.push({ id: `plugin:${def.id}`, label: def.title || def.id, icon: Puzzle });
+    }
+  }
 
   return (
     <div className="space-y-8 sm:space-y-12">
@@ -556,6 +573,22 @@ export const Admin = ({ timezone, setTimezone }: { timezone: string, setTimezone
                 <LicensesTab />
               </motion.div>
             )}
+
+            {activeSubTab === 'plugins' && (
+              <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="bg-primary-light/30 border border-white/5 rounded-xl p-4 sm:p-8 lg:p-10 shadow-inner">
+                <PluginsTab />
+              </motion.div>
+            )}
+
+            {pluginAdminTabs?.map((def) => {
+              const tabId = `plugin:${def.id}`;
+              if (activeSubTab !== tabId) return null;
+              return (
+                <motion.div key={tabId} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="bg-primary-light/30 border border-white/5 rounded-xl p-4 sm:p-8 lg:p-10 shadow-inner">
+                  <PluginErrorBoundary pluginId={def.id}><PluginMount definition={def} navigate={navigateToTab} params={params} /></PluginErrorBoundary>
+                </motion.div>
+              );
+            })}
           </div>
         </div>
       </div>

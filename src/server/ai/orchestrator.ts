@@ -112,10 +112,10 @@ export interface ReActDecision {
    */
   parseFailed?: boolean;
   proposedChanges: {
-    entity_type: 'companies' | 'contacts' | 'invoices' | 'emails' | 'offers' | 'kanban_board' | 'kanban_column' | 'kanban_card' | 'vault_skill';
+    entity_type: 'companies' | 'contacts' | 'invoices' | 'emails' | 'offers' | 'kanban_board' | 'kanban_column' | 'kanban_card' | 'vault_skill' | 'note';
     action: 'CREATE' | 'UPDATE' | 'DELETE' | 'SEND' | 'MOVE';
-    id_uuid?: string;
-    proposed_state: Partial<CreateCompanyArgs> | Partial<CreateContactArgs> | Partial<CreateInvoiceArgs> | Partial<CreateOfferArgs> | z.infer<typeof SendEmailArgsZodSchema> | z.infer<typeof DeleteEntityArgsZodSchema> | Record<string, unknown> | null;
+    id_uuid?: string | null;
+    proposed_state: Partial<CreateCompanyArgs> | Partial<CreateContactArgs> | Partial<CreateInvoiceArgs> | Partial<CreateOfferArgs> | z.infer<typeof SendEmailArgsZodSchema> | z.infer<typeof DeleteEntityArgsZodSchema> | Record<string, unknown>;
     explanation_rational: string;
   } | null;
 }
@@ -286,7 +286,7 @@ export async function getTenantAiConfig(tenantId: string): Promise<TenantAiConfi
   } else {
     try {
       const res = await pool.query(
-        "SELECT id_uuid, tenant_id, provider_type, api_key_secret, base_url, model_name, temperature, top_p, top_k, num_ctx, max_iterations, max_history_tokens, tool_result_truncate_chars, react_keep_last_results, react_compaction_from_iteration, early_exit_after_tools, prompt_directives_mode, react_tool_call_mode, text_fallback_enabled, memory_budget_tokens, prompt_parallel_tool_guidance, prompt_tool_guidance_trim, memory_frozen_snapshot, compression_enabled, compression_threshold_percent, compression_tail_token_budget, compression_aux_model, compression_persist_summary, compression_model_context_map, memory_prefetch_enabled, memory_prefetch_timeout_s, memory_recall_status_enabled, memory_auto_scan_enabled, memory_consolidation_budget, tool_call_retry_max, empty_retry_budget, empty_retry_cost_threshold_usd, tool_guardrail_exact_block, tool_guardrail_no_progress_block, loop_deadline_s, thinking_scrub_enabled, recall_fts_enabled, recall_search_limit, skill_curator_enabled, skill_inject_max_tokens, skill_prune_inactive_after_days, skill_inject_top_k, curator_interval_hours, curator_archive_after_days, mcp_refresh_interval_s, subtask_timeout_s, subtask_max_parallel, subtask_max_depth, audit_retention_days, session_retention_days, mcp_approval_timeout_s, mcp_stdio_max_sessions FROM sys_integrations_louis_ai_config WHERE tenant_id = $1 OR tenant_id = '1' ORDER BY CASE WHEN tenant_id = $1 THEN 0 ELSE 1 END LIMIT 1",
+        "SELECT id_uuid, tenant_id, provider_type, api_key_secret, base_url, model_name, temperature, top_p, top_k, num_ctx, max_iterations, max_history_tokens, tool_result_truncate_chars, react_keep_last_results, react_compaction_from_iteration, early_exit_after_tools, prompt_directives_mode, react_tool_call_mode, text_fallback_enabled, memory_budget_tokens, prompt_parallel_tool_guidance, prompt_tool_guidance_trim, memory_frozen_snapshot, compression_enabled, compression_threshold_percent, compression_tail_token_budget, compression_aux_model, compression_persist_summary, compression_model_context_map, memory_prefetch_enabled, memory_prefetch_timeout_s, memory_recall_status_enabled, memory_auto_scan_enabled, memory_consolidation_budget, tool_call_retry_max, empty_retry_budget, empty_retry_cost_threshold_usd, tool_guardrail_exact_block, tool_guardrail_no_progress_block, loop_deadline_s, thinking_scrub_enabled, recall_fts_enabled, recall_search_limit, skill_curator_enabled, skill_inject_max_tokens, skill_prune_inactive_after_days, skill_inject_top_k, curator_interval_hours, curator_archive_after_days, mcp_refresh_interval_s, subtask_timeout_s, subtask_max_parallel, subtask_max_depth, audit_retention_days, session_retention_days, mcp_approval_timeout_s, mcp_stdio_max_sessions, ui_plugin_storage_limit_bytes FROM sys_integrations_louis_ai_config WHERE tenant_id = $1 OR tenant_id = '1' ORDER BY CASE WHEN tenant_id = $1 THEN 0 ELSE 1 END LIMIT 1",
         [tenantId]
       );
       if (res.rows.length > 0) {
@@ -336,6 +336,7 @@ export async function getTenantAiConfig(tenantId: string): Promise<TenantAiConfi
     loop_deadline_s: null,
     mcp_approval_timeout_s: null,
     mcp_stdio_max_sessions: null,
+    ui_plugin_storage_limit_bytes: null,
     thinking_scrub_enabled: null,
     recall_fts_enabled: null,
     recall_search_limit: null,
@@ -939,7 +940,7 @@ export function safeParseReActDecision(
     // undefined (reading 'id'/'name')" bei Löschversuchen. Jetzt: malformed Calls
     // werden als Text-Antwort behandelt (kein Crash, kein Endlos-Loop).
     const validCalls = (res.tool_calls || []).filter(
-      (t): t is ToolCall => !!t && typeof t === "object" && !!t.function && typeof t.function.name === "string"
+      (t): t is ToolCall & { function: NonNullable<ToolCall['function']> } => !!t && typeof t === "object" && !!t.function && typeof t.function.name === "string"
     );
     if (validCalls.length === 0) {
       // Kein einziger wohlgeformter Call: als finale Text-Antwort interpretieren
@@ -954,7 +955,7 @@ export function safeParseReActDecision(
     }
 
     // Check if one of the tools is finalize_response
-    const finalizeCall = validCalls.find((t: ToolCall) => t.function.name === 'finalize_response');
+    const finalizeCall = validCalls.find((t) => t.function.name === 'finalize_response');
     if (finalizeCall) {
       let finalArgs: Record<string, unknown> = {};
       try {
@@ -970,7 +971,7 @@ export function safeParseReActDecision(
       };
     }
 
-    const proposeCall = validCalls.find((t: ToolCall) => t.function.name === 'propose_crm_changes');
+    const proposeCall = validCalls.find((t) => t.function.name === 'propose_crm_changes');
     if (proposeCall) {
       let rawPropArgs: unknown = {};
       try {
@@ -1016,7 +1017,7 @@ export function safeParseReActDecision(
       isComplete: false,
       callToolName: mainTool.function.name,
       callToolQuery: argsStr,
-      parallelToolCalls: validCalls.length > 1 ? validCalls.map((t: ToolCall) => ({
+      parallelToolCalls: validCalls.length > 1 ? validCalls.map((t) => ({
         toolName: t.function.name,
         toolQuery: typeof t.function.arguments === 'string' ? t.function.arguments : JSON.stringify(t.function.arguments)
       })) : null,

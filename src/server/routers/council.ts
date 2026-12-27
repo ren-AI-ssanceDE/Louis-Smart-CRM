@@ -113,11 +113,11 @@ export const councilRouter = router({
       messages: z.array(CouncilMessageSchema)
     }))
     .query(async ({ input, ctx }) => {
-      const session = await getCouncilSession(input.id, ctx.tenantId);
+      const session = await getCouncilSession(input.id, ctx.tenantId ?? "1");
       if (!session) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Session nicht gefunden." });
       }
-      const messages = await getCouncilMessages(input.id, ctx.tenantId);
+      const messages = await getCouncilMessages(input.id, ctx.tenantId ?? "1");
       return {
         session,
         messages
@@ -184,15 +184,18 @@ export const councilRouter = router({
       messages: z.array(CouncilMessageSchema)
     }))
     .mutation(async ({ input, ctx }) => {
-      await executeCouncilStep(input.sessionId, ctx.tenantId);
-      const session = await getCouncilSession(input.sessionId, ctx.tenantId);
-      const messages = await getCouncilMessages(input.sessionId, ctx.tenantId);
+      await executeCouncilStep(input.sessionId, ctx.tenantId ?? "1");
+      const session = await getCouncilSession(input.sessionId, ctx.tenantId ?? "1");
+      if (!session) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Session nicht gefunden." });
+      }
+      const messages = await getCouncilMessages(input.sessionId, ctx.tenantId ?? "1");
 
       // Event-Emission falls degraded (isDegraded ODER usedFallback — 088 P1:
       // Multi-Role setzt isDegraded ohne usedFallback, Multi-Model-Fallback nutzt beides)
       const hasDegraded = hasDegradedCouncilMessages(messages);
       if (hasDegraded) {
-        workflowEventBus.emitEvent(ctx.tenantId, 'council.session_degraded_fallback', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'council.session_degraded_fallback', {
           sessionId: input.sessionId,
           degradedMessagesCount: messages.filter(m => m.fallbackMetadata?.isDegraded || m.fallbackMetadata?.usedFallback).length
         });
@@ -227,11 +230,11 @@ export const councilRouter = router({
     }))
     .output(z.object({ success: z.boolean(), fileName: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const session = await getCouncilSession(input.sessionId, ctx.tenantId);
+      const session = await getCouncilSession(input.sessionId, ctx.tenantId ?? "1");
       if (!session) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Session nicht gefunden." });
       }
-      const messages = await getCouncilMessages(input.sessionId, ctx.tenantId);
+      const messages = await getCouncilMessages(input.sessionId, ctx.tenantId ?? "1");
 
       let content = `# LLM Council: ${session.topic}\n\n`;
       content += `- **Thema:** ${session.topic}\n`;
@@ -267,7 +270,7 @@ export const councilRouter = router({
         content += `*Keine finale Synthese vorhanden.*\n\n`;
       }
 
-      const KNOWLEDGE_ROOT = path.resolve(process.cwd(), "knowledge_data_vault", ctx.tenantId);
+      const KNOWLEDGE_ROOT = path.resolve(process.cwd(), "knowledge_data_vault", ctx.tenantId ?? "1");
       if (!fs.existsSync(KNOWLEDGE_ROOT)) {
         fs.mkdirSync(KNOWLEDGE_ROOT, { recursive: true });
       }
@@ -278,7 +281,7 @@ export const councilRouter = router({
 
       fs.writeFileSync(filePath, content, "utf8");
 
-      await forceManualIngest(filePath, fileName, ctx.tenantId, "global", undefined, "LLM Council");
+      await forceManualIngest(filePath, fileName, ctx.tenantId ?? "1", "global", undefined, "LLM Council");
 
       return { success: true, fileName };
     })

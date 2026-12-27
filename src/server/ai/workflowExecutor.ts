@@ -9,6 +9,7 @@ import { resolveMaxAttachmentBytes, resolveRejectUnauthorized, exceedsAttachment
 import { IWorkflowDAG, IWorkflowContextState } from "../../types/workflows.js";
 import { ingestEmailToRag } from "../storage.js";
 import { resolveAttachmentPhysicalPath } from "./tools/messaging.js";
+import { assertSendableRecipient } from "./recipientResolver.js";
 import { EmailCompiler } from "../utils/emailCompiler.js";
 
 // FIX B-059-3 (060 P0): Wandelt eine Klartext-Workflow-Instruktion in das
@@ -587,7 +588,7 @@ export class WorkflowExecutor {
             (inst.status === "PENDING_QUESTION" || ((inst.execution_log as unknown as WorkflowExecutionLogEntry[] || []).some(
               (e) => e.step === "QUESTION_ANSWERED"
             )));
-          if (resumeNode?.type === "WAIT" || isWaitToolNode(resumeNode) || isAskUserResume) {
+          if (resumeNode && (resumeNode.type === "WAIT" || isWaitToolNode(resumeNode) || isAskUserResume)) {
             const nextId = resumeNode.next_node_ids?.[0];
             if (nextId) {
               nodeId = nextId;
@@ -668,7 +669,7 @@ export class WorkflowExecutor {
         tenant_id: tenantId,
         workflow_id: workflow.id_uuid || "",
         status: "RUNNING",
-        initial_payload: initialPayload,
+        initial_payload: initialPayload ?? null,
         current_step_index: startStepIndex,
         execution_log: [
           {
@@ -680,6 +681,10 @@ export class WorkflowExecutor {
         execute_at_utc: null
       };
       await this.saveInstance(instance);
+    }
+
+    if (!instance) {
+      throw new Error("Workflow-Instanz konnte nicht initialisiert werden");
     }
 
     try {
@@ -1606,6 +1611,7 @@ IMPORTANT: Output ONLY a valid raw JSON object. Do not wrap in markdown code blo
       throw new Error(`Anhang zu groß: Die E-Mail-Anhänge überschreiten das Limit von ${maxMb} MB.`);
     }
 
+    assertSendableRecipient(emailTo);
     await transporter.sendMail(mailOptions);
     try {
       await ingestEmailToRag({

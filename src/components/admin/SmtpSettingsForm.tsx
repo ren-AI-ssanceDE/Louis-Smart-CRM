@@ -257,6 +257,7 @@ export const SmtpSettingsForm = () => {
                   recipient_email_address: smtpForm.sender_email_address,
                   temp_smtp_settings: {
                     ...smtpForm,
+                    max_attachment_mb: smtpForm.max_attachment_mb.trim() === '' ? null : parseInt(smtpForm.max_attachment_mb, 10),
                     id_uuid: smtpData?.id_uuid
                   }
                 });

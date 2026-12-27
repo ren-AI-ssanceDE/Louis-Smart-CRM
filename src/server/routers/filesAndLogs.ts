@@ -156,12 +156,12 @@ export const filesAndLogsRouter = router({
 
         // Dynamic indexing for RAG
         const scope = input.type === "companies" ? "company" : "contact";
-        ingestFileToRag(filePath, input.filename, ctx.tenantId, scope, input.id_uuid).catch((e) => {
+        ingestFileToRag(filePath, input.filename, ctx.tenantId ?? "1", scope, input.id_uuid).catch((e) => {
           console.error("Failed to ingest file on saveFile:", e);
         });
 
         // Trigger file uploaded event for CRM custom automated workflows or MCP integration safely
-        workflowEventBus.emitEvent(ctx.tenantId, 'file.uploaded', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'file.uploaded', {
           file_name: input.filename,
           file_size_bytes: buffer.length,
           entity_type: input.type,
@@ -200,7 +200,7 @@ export const filesAndLogsRouter = router({
         }
 
         const scope = input.type === "companies" ? "company" : "contact";
-        const chunkCount = await forceManualIngest(filePath, input.filename, ctx.tenantId, scope, input.id_uuid);
+        const chunkCount = await forceManualIngest(filePath, input.filename, ctx.tenantId ?? "1", scope, input.id_uuid);
         return { success: true, chunkCount };
       } catch (err) {
         console.error("[forceIngestFileToRag] Manual RAG Ingest failed:", err);
@@ -349,7 +349,7 @@ export const filesAndLogsRouter = router({
         }
 
         // Unindex file from RAG store
-        unindexFileFromRag(input.filename, ctx.tenantId, input.id_uuid).catch((e) => {
+        unindexFileFromRag(input.filename, ctx.tenantId ?? "1", input.id_uuid).catch((e) => {
           console.error("Failed to unindex file on deleteFile:", e);
         });
 

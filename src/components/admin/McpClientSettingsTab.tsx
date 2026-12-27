@@ -1,4 +1,33 @@
 import React, { useState } from 'react';
+import { isSecretEnvKey } from '../../lib/secretKeys.js';
+
+// Gesetzte Geheimnisse werden nie im Klartext ins Formular gegeben: das Feld zeigt eine Maske,
+// beim Speichern wird der gespeicherte Wert unverändert übernommen.
+const MASKED_SECRET_VALUE = '••••••••';
+
+function maskSecretEnvValues(env: Record<string, string>): Record<string, string> {
+  const masked: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    masked[key] = isSecretEnvKey(key) && value.length > 0 ? MASKED_SECRET_VALUE : value;
+  }
+  return masked;
+}
+
+function restoreMaskedSecretEnvValues(
+  masked: Record<string, string>,
+  stored: Record<string, string> | null
+): Record<string, string> {
+  if (!stored) return masked;
+  const restored: Record<string, string> = {};
+  for (const [key, value] of Object.entries(masked)) {
+    if (isSecretEnvKey(key) && value === MASKED_SECRET_VALUE && typeof stored[key] === 'string') {
+      restored[key] = stored[key];
+    } else {
+      restored[key] = value;
+    }
+  }
+  return restored;
+}
 import {
   Server,
   Plus,
@@ -43,13 +72,14 @@ import { McpChatProfilesPanel } from './McpChatProfilesPanel';
 import { McpApprovalsPanel } from './McpApprovalsPanel';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'motion/react';
-import { McpTransportType, McpAuthType, McpPresetDefinition, McpPresetCategory } from '../../types';
+import { McpTransportType, McpAuthType, McpPresetDefinition } from '../../types';
+import { mapMcpErrorToField } from '../../lib/mcpFieldErrors';
 
 export const McpClientSettingsTab: React.FC = () => {
   const { t } = useTranslation(['admin', 'common']);
 
   // Tab view
-  const [activeTab, setActiveTab] = useState<'marketplace' | 'servers'>('marketplace');
+  const [activeTab, setActiveTab] = useState<'marketplace' | 'servers' | 'chatprofiles' | 'approvals'>('marketplace');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   // Data queries
@@ -103,10 +133,30 @@ export const McpClientSettingsTab: React.FC = () => {
   const [endpointOrCommand, setEndpointOrCommand] = useState('');
   const [commandArgs, setCommandArgs] = useState('');
   const [envVars, setEnvVars] = useState('');
+  // Rohwerte des geladenen Servers (nur für die Masken-Rückführung beim Speichern).
+  const [storedEnvVars, setStoredEnvVars] = useState<Record<string, string> | null>(null);
   const [headers, setHeaders] = useState('');
   const [authType, setAuthType] = useState<McpAuthType>('none');
   const [authToken, setAuthToken] = useState('');
   const [isActive, setIsActive] = useState(true);
+  // C.3: Timeout-/Session-Lifecycle-Konfiguration (Sekunden; leer = Default/kein Limit)
+  const [idleTimeoutS, setIdleTimeoutS] = useState('');
+  const [maxLifetimeS, setMaxLifetimeS] = useState('');
+  const [connectTimeoutS, setConnectTimeoutS] = useState('');
+  const [maxCallsS, setMaxCallsS] = useState('');
+  // S30: OAuth-/Provisionierungs-Felder (datengetrieben statt hartkodiert).
+  const [oauthScopes, setOauthScopes] = useState('');
+  const [oauthClientId, setOauthClientId] = useState('');
+  const [oauthClientSecret, setOauthClientSecret] = useState('');
+  const [tokenEnvMap, setTokenEnvMap] = useState('');
+  const [credentialFiles, setCredentialFiles] = useState('');
+  const [homeMode, setHomeMode] = useState('');
+  const [workingDir, setWorkingDir] = useState('');
+  const [stdioEnv, setStdioEnv] = useState('');
+  const [mcpProtocolVersion, setMcpProtocolVersion] = useState('');
+  const [refreshSkewS, setRefreshSkewS] = useState('');
+  // S30: Feldbezogene Fehler (genau ein Feld markiert; sonst generisch).
+  const [fieldError, setFieldError] = useState<Record<string, string>>({});
 
   // State for preset installation modal
   const [selectedPreset, setSelectedPreset] = useState<McpPresetDefinition | null>(null);
@@ -126,6 +176,22 @@ export const McpClientSettingsTab: React.FC = () => {
     setAuthType('none');
     setAuthToken('');
     setIsActive(true);
+    setIdleTimeoutS('');
+    setMaxLifetimeS('');
+    setConnectTimeoutS('');
+    setMaxCallsS('');
+    setOauthScopes('');
+    setOauthClientId('');
+    setOauthClientSecret('');
+    setTokenEnvMap('');
+    setCredentialFiles('');
+    setHomeMode('');
+    setWorkingDir('');
+    setStdioEnv('');
+    setMcpProtocolVersion('');
+    setRefreshSkewS('');
+    setStoredEnvVars(null);
+    setFieldError({});
   };
 
   const handleOpenCreateModal = () => {
@@ -140,74 +206,114 @@ export const McpClientSettingsTab: React.FC = () => {
     setTransportType(srv.transport_type || 'http');
     setEndpointOrCommand(srv.endpoint_or_command || '');
     setCommandArgs(Array.isArray(srv.command_args) ? srv.command_args.join(' ') : '');
-    setEnvVars(srv.env_vars ? JSON.stringify(srv.env_vars, null, 2) : '');
+    const serverEnvVars: Record<string, string> = srv.env_vars && typeof srv.env_vars === 'object' ? srv.env_vars : {};
+    setStoredEnvVars(serverEnvVars);
+    setEnvVars(Object.keys(serverEnvVars).length ? JSON.stringify(maskSecretEnvValues(serverEnvVars), null, 2) : '');
     setHeaders(srv.headers ? JSON.stringify(srv.headers, null, 2) : '');
     setAuthType(srv.auth_type || 'none');
     setAuthToken(srv.auth_token_encrypted || '');
     setIsActive(srv.is_active ?? true);
+    setIdleTimeoutS(srv.idle_timeout_s != null ? String(srv.idle_timeout_s) : '');
+    setMaxLifetimeS(srv.max_lifetime_s != null ? String(srv.max_lifetime_s) : '');
+    setConnectTimeoutS(srv.connect_timeout_s != null ? String(srv.connect_timeout_s) : '');
+    setMaxCallsS(srv.max_calls_s != null ? String(srv.max_calls_s) : '');
+    setOauthScopes(Array.isArray(srv.oauth_scopes) ? srv.oauth_scopes.join(' ') : (srv.oauth_scopes || ''));
+    setOauthClientId(srv.oauth_client_id || '');
+    setOauthClientSecret('');
+    setTokenEnvMap(srv.token_env_map ? JSON.stringify(srv.token_env_map, null, 2) : '');
+    setCredentialFiles(srv.credential_files ? JSON.stringify(srv.credential_files, null, 2) : '');
+    setHomeMode(srv.home_mode || '');
+    setWorkingDir(srv.working_dir || '');
+    setStdioEnv(srv.stdio_env ? JSON.stringify(srv.stdio_env, null, 2) : '');
+    setMcpProtocolVersion(srv.mcp_protocol_version || '');
+    setRefreshSkewS(srv.refresh_skew_s != null ? String(srv.refresh_skew_s) : '');
+    setFieldError({});
     setIsModalOpen(true);
   };
 
+  // S30: fehlerhafte Felder rot markieren (genau ein Feld; sonst neutrale Border).
+  const fieldCls = (key: string) =>
+    `w-full px-3 py-2 bg-black/40 border rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono ${fieldError[key] ? 'border-red-500' : 'border-white/10'}`;
+
   const handleSaveServer = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFieldError({});
     if (!serverName.trim() || !endpointOrCommand.trim()) {
       toast.error('Bitte Name und Endpunkt/Befehl angeben.');
       return;
     }
 
-    let parsedEnv: Record<string, string> = {};
-    if (envVars.trim()) {
+    const parseJson = (text: string, label: string): Record<string, string> | null => {
+      if (!text.trim()) return {};
       try {
-        parsedEnv = JSON.parse(envVars);
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        const out: Record<string, string> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          out[k] = typeof v === 'string' ? v : String(v);
+        }
+        return out;
       } catch {
-        toast.error('Umgebungsvariablen müssen valides JSON sein.');
-        return;
+        toast.error(`${label} muss valides JSON sein.`);
+        return null;
       }
-    }
+    };
 
-    let parsedHeaders: Record<string, string> = {};
-    if (headers.trim()) {
+    const parsedEnvRaw = parseJson(envVars, 'Umgebungsvariablen');
+    if (parsedEnvRaw === null) return;
+    const parsedEnv = restoreMaskedSecretEnvValues(parsedEnvRaw, storedEnvVars);
+    const parsedHeaders = parseJson(headers, 'Headers');
+    if (parsedHeaders === null) return;
+    const parsedTokenEnv = parseJson(tokenEnvMap, 'Token-Injektion');
+    if (parsedTokenEnv === null) return;
+    const parsedStdioEnv = parseJson(stdioEnv, 'Basis-Umgebung');
+    if (parsedStdioEnv === null) return;
+    let parsedCredFiles: unknown = null;
+    if (credentialFiles.trim()) {
       try {
-        parsedHeaders = JSON.parse(headers);
+        parsedCredFiles = JSON.parse(credentialFiles);
       } catch {
-        toast.error('Headers müssen valides JSON sein.');
+        toast.error(t('admin:mcp_credential_files_json_error', { defaultValue: 'Credential-Dateien müssen valides JSON sein.' }));
         return;
       }
     }
 
     const argsArray = commandArgs.trim() ? commandArgs.split(' ').filter(Boolean) : [];
+    const scopesArray = oauthScopes.trim() ? oauthScopes.split(/[\s,]+/).filter(Boolean) : [];
 
     try {
+      const payload = {
+        server_name: serverName.trim(),
+        description: description.trim() || undefined,
+        transport_type: transportType,
+        endpoint_or_command: endpointOrCommand.trim(),
+        command_args: argsArray,
+        env_vars: parsedEnv,
+        headers: parsedHeaders,
+        auth_type: authType,
+        auth_token_encrypted: authToken.trim() || undefined,
+        is_active: isActive,
+        idle_timeout_s: idleTimeoutS.trim() ? parseInt(idleTimeoutS, 10) : null,
+        max_lifetime_s: maxLifetimeS.trim() ? parseInt(maxLifetimeS, 10) : null,
+        connect_timeout_s: connectTimeoutS.trim() ? parseInt(connectTimeoutS, 10) : null,
+        max_calls_s: maxCallsS.trim() ? parseInt(maxCallsS, 10) : null,
+        oauth_scopes: scopesArray.length ? scopesArray : null,
+        oauth_client_id: oauthClientId.trim() || null,
+        oauth_client_secret_encrypted: oauthClientSecret.trim() || undefined,
+        token_env_map: Object.keys(parsedTokenEnv).length ? parsedTokenEnv : null,
+        credential_files: Array.isArray(parsedCredFiles) ? parsedCredFiles : null,
+        home_mode: homeMode.trim() || null,
+        working_dir: workingDir.trim() || null,
+        stdio_env: Object.keys(parsedStdioEnv).length ? parsedStdioEnv : null,
+        mcp_protocol_version: mcpProtocolVersion.trim() || null,
+        refresh_skew_s: refreshSkewS.trim() ? parseInt(refreshSkewS, 10) : null
+      };
+
       if (editingServerId) {
-        await updateServerMutation.mutateAsync({
-          id_uuid: editingServerId,
-          data: {
-            server_name: serverName.trim(),
-            description: description.trim() || undefined,
-            transport_type: transportType,
-            endpoint_or_command: endpointOrCommand.trim(),
-            command_args: argsArray,
-            env_vars: parsedEnv,
-            headers: parsedHeaders,
-            auth_type: authType,
-            auth_token_encrypted: authToken.trim() || undefined,
-            is_active: isActive
-          }
-        });
+        await updateServerMutation.mutateAsync({ id_uuid: editingServerId, data: payload });
         toast.success('MCP Server erfolgreich aktualisiert');
       } else {
-        await createServerMutation.mutateAsync({
-          server_name: serverName.trim(),
-          description: description.trim() || undefined,
-          transport_type: transportType,
-          endpoint_or_command: endpointOrCommand.trim(),
-          command_args: argsArray,
-          env_vars: parsedEnv,
-          headers: parsedHeaders,
-          auth_type: authType,
-          auth_token_encrypted: authToken.trim() || undefined,
-          is_active: isActive
-        });
+        await createServerMutation.mutateAsync(payload);
         toast.success('MCP Server erfolgreich angelegt');
       }
 
@@ -217,7 +323,11 @@ export const McpClientSettingsTab: React.FC = () => {
       refetchTools();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Fehler beim Speichern: ${msg}`);
+      const field = mapMcpErrorToField(msg);
+      if (field) {
+        setFieldError({ [field]: msg });
+      }
+      toast.error(field ? t('admin:mcp_field_error_hint', { defaultValue: 'Bitte das markierte Feld prüfen.' }) : `Fehler beim Speichern: ${msg}`);
     }
   };
 
@@ -332,7 +442,6 @@ export const McpClientSettingsTab: React.FC = () => {
       const redirectUri = `${window.location.origin}/api/mcp/oauth/callback`;
       const res = await initiateOAuthMutation.mutateAsync({
         serverId: installedOAuthServerId,
-        provider: selectedPreset.oauthProvider || 'google',
         redirectUri
       });
       window.location.href = res.authUrl;
@@ -347,7 +456,6 @@ export const McpClientSettingsTab: React.FC = () => {
       const redirectUri = `${window.location.origin}/api/mcp/oauth/callback`;
       const res = await initiateOAuthMutation.mutateAsync({
         serverId: srv.id_uuid,
-        provider: 'google',
         redirectUri
       });
       window.location.href = res.authUrl;
@@ -375,6 +483,12 @@ export const McpClientSettingsTab: React.FC = () => {
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[10px] font-mono font-bold">
             <XCircle size={12} /> Offline
+          </span>
+        );
+      case 'reconnect_required':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 text-[10px] font-mono font-bold">
+            <RefreshCw size={12} /> {t('admin:mcp_status_reconnect_required', { defaultValue: 'Erneut verbinden' })}
           </span>
         );
       default:
@@ -1046,6 +1160,7 @@ export const McpClientSettingsTab: React.FC = () => {
                       <option value="bearer">Bearer Token</option>
                       <option value="api_key">API Key (X-API-Key Header)</option>
                       <option value="basic">Basic Auth</option>
+                      <option value="oauth2">{t('admin:mcp_auth_oauth2', { defaultValue: 'OAuth 2.0 (Autorisierung)' })}</option>
                     </select>
                   </div>
 
@@ -1090,6 +1205,93 @@ export const McpClientSettingsTab: React.FC = () => {
                       placeholder='{\n  "API_KEY": "xyz"\n}'
                       className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono"
                     />
+                    <p className="text-[10px] text-slate-500">
+                      {t('admin:mcp_env_secret_hint', { defaultValue: 'Gespeicherte Geheimnisse erscheinen als Maske. Wert ersetzen = neuer Wert, Maske stehen lassen = unverändert.' })}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-xl bg-black/20 border border-white/5 p-3">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display block">
+                    {t('admin:mcp_timeout_section', { defaultValue: 'Timeout & Session-Lifecycle (Sekunden, leer = Default)' })}
+                  </label>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_timeout_connect', { defaultValue: 'Connect-Timeout' })}</label>
+                      <input type="number" min="1" value={connectTimeoutS} onChange={(e) => setConnectTimeoutS(e.target.value)} placeholder="45" className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono" />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_timeout_idle', { defaultValue: 'Idle-Timeout' })}</label>
+                      <input type="number" min="1" value={idleTimeoutS} onChange={(e) => setIdleTimeoutS(e.target.value)} placeholder="1800" className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono" />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_timeout_lifetime', { defaultValue: 'Max-Lifetime' })}</label>
+                      <input type="number" min="1" value={maxLifetimeS} onChange={(e) => setMaxLifetimeS(e.target.value)} placeholder="3600" className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono" />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_timeout_max_calls', { defaultValue: 'Max-Calls' })}</label>
+                      <input type="number" min="1" value={maxCallsS} onChange={(e) => setMaxCallsS(e.target.value)} placeholder="—" className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono" />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-slate-500 font-mono">{t('admin:mcp_timeout_max_calls_hint', { defaultValue: 'Max-Calls: Session nach N Aufrufen neu starten (behebt Hänger bei manchen Paketen, z. B. Google Kalender = 5). Leer = kein Call-basiertes Recycle.' })}</p>
+                </div>
+
+                <div className="space-y-2 rounded-xl bg-black/20 border border-white/5 p-3">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display block">
+                    {t('admin:mcp_provisioning_section', { defaultValue: 'OAuth & Provisionierung' })}
+                  </label>
+
+                  {authType === 'oauth2' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_oauth_scopes', { defaultValue: 'OAuth Scopes (Leerzeichen-/Komma-getrennt)' })}</label>
+                        <input type="text" value={oauthScopes} onChange={(e) => setOauthScopes(e.target.value)} placeholder="scope1 scope2" className={fieldCls('oauth_scopes')} />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_oauth_client_id', { defaultValue: 'OAuth Client-ID' })}</label>
+                        <input type="text" value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} placeholder="Client-ID" className={fieldCls('oauth_client_id')} />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_oauth_client_secret', { defaultValue: 'OAuth Client-Secret' })}</label>
+                        <input type="password" value={oauthClientSecret} onChange={(e) => setOauthClientSecret(e.target.value)} placeholder="Client-Secret" className={fieldCls('oauth_client_secret')} />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_token_env_map', { defaultValue: 'Token-Injektion (JSON: access_token/refresh_token → Env-Name)' })}</label>
+                      <textarea rows={2} value={tokenEnvMap} onChange={(e) => setTokenEnvMap(e.target.value)} placeholder='{\n  "access_token": "TOKEN_ENV",\n  "refresh_token": "REFRESH_ENV"\n}' className={fieldCls('token_env_map')} />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_stdio_env', { defaultValue: 'Basis-Umgebung (JSON)' })}</label>
+                      <textarea rows={2} value={stdioEnv} onChange={(e) => setStdioEnv(e.target.value)} placeholder='{\n  "npm_config_cache": "/tmp/.npm"\n}' className={fieldCls('stdio_env')} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_credential_files', { defaultValue: 'Credential-Dateien (JSON-Array: path, content_type, env)' })}</label>
+                    <textarea rows={2} value={credentialFiles} onChange={(e) => setCredentialFiles(e.target.value)} placeholder='[\n  { "path": "token.json", "content_type": "oauth_token", "env": "TOKEN_PATH" }\n]' className={fieldCls('credential_files')} />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_home_mode', { defaultValue: 'Home-Modus' })}</label>
+                      <input type="text" value={homeMode} onChange={(e) => setHomeMode(e.target.value)} placeholder="config_dir / leer" className={fieldCls('home_mode')} />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_working_dir', { defaultValue: 'Arbeitsverzeichnis' })}</label>
+                      <input type="text" value={workingDir} onChange={(e) => setWorkingDir(e.target.value)} placeholder="leer = Default" className={fieldCls('working_dir')} />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_protocol_version', { defaultValue: 'Protokollversion' })}</label>
+                      <input type="text" value={mcpProtocolVersion} onChange={(e) => setMcpProtocolVersion(e.target.value)} placeholder="leer = SDK-Default" className={fieldCls('mcp_protocol_version')} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[9px] font-bold text-slate-500 uppercase tracking-wider font-display">{t('admin:mcp_refresh_skew', { defaultValue: 'Refresh-Vorlauf (Sekunden)' })}</label>
+                    <input type="number" min="1" value={refreshSkewS} onChange={(e) => setRefreshSkewS(e.target.value)} placeholder="30" className={fieldCls('refresh_skew_s')} />
                   </div>
                 </div>
 

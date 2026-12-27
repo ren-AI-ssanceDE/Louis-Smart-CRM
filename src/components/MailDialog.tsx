@@ -268,7 +268,7 @@ export const MailDialog = ({
 
     if (invoice) {
       const issueDateObj = new Date(invoice.issue_date);
-      const days = parseInt(invoice.payment_term) || 14;
+      const days = parseInt(invoice.payment_term ?? '') || 14;
       issueDateObj.setDate(issueDateObj.getDate() + days);
       const activeLocale = i18n.language || 'de';
       const dueDateStr = issueDateObj.toLocaleDateString(activeLocale);
@@ -766,7 +766,7 @@ export const MailDialog = ({
                 onInput={() => { if (editorRef.current) setBody(editorRef.current.innerHTML); }}
                 className="w-full bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white min-h-[250px] max-h-[350px] overflow-y-auto focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                 style={{ outline: 'none' }}
-                placeholder={t('admin:mail.editor_placeholder')}
+                data-placeholder={t('admin:mail.editor_placeholder')}
               />
             </>
           ) : (

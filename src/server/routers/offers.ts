@@ -203,7 +203,7 @@ export const offersRouter = router({
 
       const newOffer: Offer = {
         id_uuid: id,
-        tenant_id: ctx.tenantId,
+        tenant_id: ctx.tenantId ?? "1",
         offer_number: offerNumber,
         associated_company_id: cleanedInput.associated_company_id ?? null,
         associated_contact_id: cleanedInput.associated_contact_id ?? null,
@@ -263,7 +263,7 @@ export const offersRouter = router({
         );
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: "CREATE",
           entityType: "OFFER",
           entityId: id,
@@ -283,7 +283,7 @@ export const offersRouter = router({
 
         if (newOffer.associated_company_id) {
           if (isUsingFallback) {
-            company = (fallbackStore.companies || []).find(c => c.id_uuid === newOffer.associated_company_id) || null;
+            company = (fallbackStore.companies || []).find(c => c.id_uuid === newOffer.associated_company_id) ?? null;
           } else {
             const res = await pool.query(`SELECT * FROM core_registry_companies WHERE id_uuid = $1`, [newOffer.associated_company_id]);
             if (res.rows.length > 0) {
@@ -294,7 +294,7 @@ export const offersRouter = router({
 
         if (newOffer.associated_contact_id) {
           if (isUsingFallback) {
-            contact = (fallbackStore.contacts || []).find(c => c.id_uuid === newOffer.associated_contact_id) || null;
+            contact = (fallbackStore.contacts || []).find(c => c.id_uuid === newOffer.associated_contact_id) ?? null;
           } else {
             const res = await pool.query(`SELECT * FROM core_registry_contacts WHERE id_uuid = $1`, [newOffer.associated_contact_id]);
             if (res.rows.length > 0) {
@@ -317,11 +317,11 @@ export const offersRouter = router({
         const pdfBuffer = await buildOfferPDFBuffer(newOffer, company, contact, myCompanyDetails, "de");
 
         if (newOffer.associated_company_id && company) {
-          const dirPath = getEntityStoragePath("companies", newOffer.associated_company_id, company.full_legal_name, ctx.tenantId);
+          const dirPath = getEntityStoragePath("companies", newOffer.associated_company_id, company.full_legal_name ?? "", ctx.tenantId ?? "1");
           destFilePath = path.join(dirPath, filename);
           fs.writeFileSync(destFilePath, pdfBuffer);
 
-          ingestFileToRag(destFilePath, filename, ctx.tenantId, "company", newOffer.associated_company_id).catch(err => {
+          ingestFileToRag(destFilePath, filename, ctx.tenantId ?? "1", "company", newOffer.associated_company_id).catch(err => {
             console.error(`[createOffer] RAG ingestion failed for company ${newOffer.associated_company_id}:`, err);
           });
 
@@ -334,7 +334,7 @@ export const offersRouter = router({
           destFilePath = path.join(vaultRoot, filename);
           fs.writeFileSync(destFilePath, pdfBuffer);
 
-          ingestFileToRag(destFilePath, filename, ctx.tenantId, "global", undefined).catch(err => {
+          ingestFileToRag(destFilePath, filename, ctx.tenantId ?? "1", "global", undefined).catch(err => {
             console.error("[createOffer] RAG ingestion failed globally:", err);
           });
 
@@ -493,7 +493,7 @@ export const offersRouter = router({
         );
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: "UPDATE",
           entityType: "OFFER",
           entityId: id_uuid,
@@ -502,7 +502,7 @@ export const offersRouter = router({
         });
       }
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'offer.status_updated', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'offer.status_updated', {
         id_uuid: id_uuid,
         offer_status: updatedOffer.offer_status,
         offer_number: updatedOffer.offer_number
@@ -551,7 +551,7 @@ export const offersRouter = router({
         );
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: "DELETE",
           entityType: "OFFER",
           entityId: input.id_uuid,
@@ -585,7 +585,7 @@ export const offersRouter = router({
 
       const newTemplate = {
         id_uuid: id,
-        tenant_id: ctx.tenantId,
+        tenant_id: ctx.tenantId ?? "1",
         template_name_text: cleanedInput.template_name_text,
         template_type_code: cleanedInput.template_type_code,
         template_body_content: cleanedInput.template_body_content,
@@ -621,7 +621,7 @@ export const offersRouter = router({
         );
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: "CREATE",
           entityType: "OFFER_TEXT_TEMPLATE",
           entityId: id,
@@ -687,7 +687,7 @@ export const offersRouter = router({
       );
 
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: "UPDATE",
         entityType: "OFFER_TEXT_TEMPLATE",
         entityId: id_uuid,
@@ -697,8 +697,8 @@ export const offersRouter = router({
 
       return {
         id_uuid,
-        tenant_id: ctx.tenantId,
         ...data,
+        tenant_id: data.tenant_id ?? ctx.tenantId ?? "1",
         updated_at_utc: updated_at
       } as OfferTextTemplate;
     }),
@@ -728,7 +728,7 @@ export const offersRouter = router({
       }
 
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: "DELETE",
         entityType: "OFFER_TEXT_TEMPLATE",
         entityId: input.id_uuid,
@@ -775,7 +775,7 @@ export const offersRouter = router({
 
       if (offer.associated_company_id) {
         if (isUsingFallback) {
-          company = (fallbackStore.companies || []).find(c => c.id_uuid === offer!.associated_company_id) || null;
+          company = (fallbackStore.companies || []).find(c => c.id_uuid === offer!.associated_company_id) ?? null;
         } else {
           const res = await pool.query(`SELECT * FROM core_registry_companies WHERE id_uuid = $1`, [offer.associated_company_id]);
           if (res.rows.length > 0) {
@@ -786,7 +786,7 @@ export const offersRouter = router({
 
       if (offer.associated_contact_id) {
         if (isUsingFallback) {
-          contact = (fallbackStore.contacts || []).find(c => c.id_uuid === offer!.associated_contact_id) || null;
+          contact = (fallbackStore.contacts || []).find(c => c.id_uuid === offer!.associated_contact_id) ?? null;
         } else {
           const res = await pool.query(`SELECT * FROM core_registry_contacts WHERE id_uuid = $1`, [offer.associated_contact_id]);
           if (res.rows.length > 0) {
@@ -814,12 +814,12 @@ export const offersRouter = router({
       const filename = `angebot_${offer.offer_number}.pdf`;
 
       if (offer.associated_company_id && company) {
-        const dirPath = getEntityStoragePath("companies", offer.associated_company_id, company.full_legal_name, ctx.tenantId);
+        const dirPath = getEntityStoragePath("companies", offer.associated_company_id, company.full_legal_name ?? "", ctx.tenantId ?? "1");
         destFilePath = path.join(dirPath, filename);
         fs.writeFileSync(destFilePath, pdfBuffer);
 
         // Register in company vault with scope "company"
-        ingestFileToRag(destFilePath, filename, ctx.tenantId, "company", offer.associated_company_id).catch(err => {
+        ingestFileToRag(destFilePath, filename, ctx.tenantId ?? "1", "company", offer.associated_company_id).catch(err => {
           console.error(`[generateOfferPdf] RAG ingestion failed for company ${offer!.associated_company_id}:`, err);
         });
       } else {
@@ -832,7 +832,7 @@ export const offersRouter = router({
         fs.writeFileSync(destFilePath, pdfBuffer);
 
         // Register globally in Wissensdatenbank with scope "global"
-        ingestFileToRag(destFilePath, filename, ctx.tenantId, "global", undefined).catch(err => {
+        ingestFileToRag(destFilePath, filename, ctx.tenantId ?? "1", "global", undefined).catch(err => {
           console.error("[generateOfferPdf] RAG ingestion failed globally:", err);
         });
       }
@@ -856,7 +856,7 @@ export const offersRouter = router({
         );
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: "UPDATE",
           entityType: "OFFER",
           entityId: input.id_uuid,
@@ -896,7 +896,7 @@ export const offersRouter = router({
           } else {
             fallbackStore.offerTextTemplates.unshift({
               id_uuid: id,
-              tenant_id: ctx.tenantId,
+              tenant_id: ctx.tenantId ?? "1",
               template_name_text: item.template_name_text,
               template_type_code: item.template_type_code,
               template_body_content: item.template_body_content,
@@ -938,7 +938,7 @@ export const offersRouter = router({
       }
 
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: "UPDATE_CONFIG",
         entityType: "OFFER_TEXT_TEMPLATE",
         eventDetails: `Imported offer text templates: ${importedCount} created, ${updatedCount} updated`,

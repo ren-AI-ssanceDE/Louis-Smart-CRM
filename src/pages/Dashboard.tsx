@@ -12,9 +12,16 @@ import { cn } from '../lib/utils';
 import { Company, Contact, Invoice } from '../types';
 import { OpenInvoicesCard } from '../components/dashboard/OpenInvoicesCard';
 import { PendingApprovalsCard } from '../components/dashboard/PendingApprovalsCard';
+import { PluginDefinition, PluginMount, PluginNavParams } from '../plugins/sdk';
+import { PluginErrorBoundary } from '../plugins/PluginErrorBoundary';
 
-export const Dashboard = ({ onNavigate }: { onNavigate?: (tab: string) => void }) => {
+export const Dashboard = ({ onNavigate, pluginCards }: { onNavigate?: (tab: string, params?: PluginNavParams) => void; pluginCards?: PluginDefinition[] }) => {
   const { t } = useTranslation(['dashboard', 'common']);
+
+  // Stabile Identitaet fuer den Plugin-Kontext: ein Inline-Arrow wuerde den
+  // Kontext bei jedem Render neu erzeugen.
+  // Ziel und Parameter reichen beide durch — stabile Identitaet (Rahmen-Fix).
+  const navigateToTab = React.useCallback((tab: string, params?: PluginNavParams) => { onNavigate?.(tab, params); }, [onNavigate]);
   
   // tRPC Queries
   const { data: companies = [], isLoading: loadingCompanies } = trpc.getCompanies.useQuery();
@@ -100,6 +107,17 @@ export const Dashboard = ({ onNavigate }: { onNavigate?: (tab: string) => void }
           </motion.div>
         ))}
       </div>
+
+      {/* Plugin-Karten (UI-Plugin-SDK) */}
+      {pluginCards && pluginCards.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {pluginCards.map((card) => (
+            <div key={card.id} className="bg-primary-light border border-white/5 p-6 rounded-xl">
+              <PluginErrorBoundary pluginId={card.id}><PluginMount definition={card} navigate={navigateToTab} /></PluginErrorBoundary>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Open items and pending approvals side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">

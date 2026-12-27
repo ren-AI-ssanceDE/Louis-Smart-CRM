@@ -549,7 +549,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
   // Actions for email templates
   const handleEditTemplate = (tmpl: EmailTemplate) => {
     setIsEditing(true);
-    setEditId(tmpl.id_uuid);
+    setEditId(tmpl.id_uuid ?? null);
     setTemplateName(tmpl.template_name_text);
     setTemplateSubject(tmpl.email_subject_text);
     setTemplateBody(tmpl.email_body_content);
@@ -586,7 +586,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
   // Actions for signatures
   const handleEditSignature = (sig: SignatureType) => {
     setIsEditing(true);
-    setEditId(sig.id_uuid);
+    setEditId(sig.id_uuid ?? null);
     setSignatureName(sig.signature_name_text);
     setSignatureBody(sig.signature_body_content);
     setIsDefaultSig(sig.is_default_signature);
@@ -622,7 +622,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
 
   const handleToggleDefaultSignature = (sig: SignatureType) => {
     updateSignatureMutation.mutate({
-      id_uuid: sig.id_uuid,
+      id_uuid: sig.id_uuid ?? '',
       signature_name_text: sig.signature_name_text,
       signature_body_content: sig.signature_body_content,
       is_default_signature: !sig.is_default_signature,
@@ -1483,7 +1483,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                           onFocus={() => { setLastFocusedField('body'); }}
                           className="w-full min-h-[250px] max-h-[400px] overflow-y-auto bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white text-sm focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                           style={{ outline: 'none' }}
-                          placeholder={t('templates.placeholder_desc_editor') || ''}
+                          data-placeholder={t('templates.placeholder_desc_editor') || ''}
                         />
                       </>
                     ) : (
@@ -1685,7 +1685,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                           onInput={handleEditorInput}
                           className="w-full min-h-[200px] max-h-[350px] overflow-y-auto bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white text-sm focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                           style={{ outline: 'none' }}
-                          placeholder={t('templates.placeholder_desc_signature') || ''}
+                          data-placeholder={t('templates.placeholder_desc_signature') || ''}
                         />
                       </>
                     ) : (
@@ -1838,7 +1838,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                       onInput={handleEditorInput}
                       className="w-full min-h-[250px] max-h-[400px] overflow-y-auto bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white text-sm focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                       style={{ outline: 'none' }}
-                      placeholder={invoiceTextTypeCode === 'introductory' 
+                      data-placeholder={invoiceTextTypeCode === 'introductory' 
                         ? t('templates.placeholder_desc_invoice_text_intro', { defaultValue: 'Sehr geehrte Damen und Herren, anbei erhalten Sie unsere Rechnung...' })
                         : t('templates.placeholder_desc_invoice_text_closing', { defaultValue: 'Wir bedanken uns für das Vertrauen und Ihren Auftrag.' })
                       }
@@ -1981,7 +1981,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                       onInput={handleEditorInput}
                       className="w-full min-h-[150px] max-h-[300px] overflow-y-auto bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white text-sm focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                       style={{ outline: 'none' }}
-                      placeholder={t('templates.placeholder_desc_invoice_item', { defaultValue: 'Optionale Detailbeschreibung, die auf der Rechnung erscheint' })}
+                      data-placeholder={t('templates.placeholder_desc_invoice_item', { defaultValue: 'Optionale Detailbeschreibung, die auf der Rechnung erscheint' })}
                     />
                   </div>
 
@@ -2218,7 +2218,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                       onInput={handleEditorInput}
                       className="w-full min-h-[250px] max-h-[400px] overflow-y-auto bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white text-sm focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                       style={{ outline: 'none' }}
-                      placeholder={offerTextTypeCode === 'introductory' 
+                      data-placeholder={offerTextTypeCode === 'introductory' 
                         ? t('templates.input_offer_text_body_intro_placeholder', { defaultValue: 'Sehr geehrte Damen und Herren, anbei erhalten Sie unser Angebot...' })
                         : t('templates.input_offer_text_body_closing_placeholder', { defaultValue: 'Dieses Angebot ist freibleibend. Wir freuen uns auf Ihren Auftrag.' })
                       }
@@ -2526,7 +2526,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                       <button
                         type="button"
                         onClick={() => {
-                          setEditingCategoryId(cat.id_uuid);
+                          setEditingCategoryId(cat.id_uuid ?? null);
                           setCategoryInputName(cat.category_name_text);
                         }}
                         className="p-1.5 hover:bg-white/5 text-slate-400 hover:text-white rounded-lg transition-colors"
@@ -2541,7 +2541,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                             setConfirmCategoryDeleteId(null);
                             deleteCategoryMutation.mutate({ id_uuid: cat.id_uuid });
                           } else {
-                            setConfirmCategoryDeleteId(cat.id_uuid);
+                            setConfirmCategoryDeleteId(cat.id_uuid ?? null);
                           }
                         }}
                         data-testid="category-delete-btn"

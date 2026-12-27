@@ -2,16 +2,18 @@ import { spawn } from "child_process";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { Agent as UndiciAgent } from "undici";
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { v4 as uuidv4 } from "uuid";
 import { pool, isUsingFallback, fallbackStore, saveFallbackStore, cleanDbRow, cleanLigatureHacksFromValue } from "../db.js";
 import { workflowEventBus } from "../ai/workflowEventBus.js";
 // Phase 7 (#54): MCP-Schema-Normalisierung (doppelt gewrappte inputSchema unwrappen)
 import { unwrapWrappedSchema } from "../ai/toolSchemas.js";
-import { getMcpOAuthToken } from "./oauthHandler.js";
+import { getValidOAuthState, forceRefreshOAuthToken } from "./oauthHandler.js";
+import { applyTokenEnvMap, buildCredentialFileList, applyHomeMode, applyStdioEnv, type CredentialContext, type CredentialFileSpec } from "./oauthProvisioning.js";
 import { normalizeAuthToken } from "./authTokenNormalize.js";
 // C.4 (Plan 2026-08-19): echte Secret-Verschlüsselung (: auth_token_encrypted war Klartext)
 import { decryptSecret, encryptSecret, isEncryptedSecret } from "./secretCrypto.js";
+import { decryptEnvVarsSecrets } from "../secretStore.js";
 // C.7 (Plan 2026-08-19): Chatprofile — Session-Profil + effektive Toolmenge
 import { getSessionProfile, getChatProfileById, profileToolNames } from "./chatProfiles.js";
 // Phase B (Plan 2026-08-19): SDK-Transport-Schicht
@@ -75,6 +77,53 @@ export function normalizeToolArguments(
     return (p && typeof p === "object" && typeof p.type === "string") ? p.type : undefined;
   };
 
+  // Key nur injizieren, wenn das Schema ihn deklariert.
+  // "Deklariert" = im properties-Objekt vorhanden (unabhängig vom Typ — auch
+  // anyOf/oneOf/$ref-Properties zählen). Leeres/unbekanntes Schema → keine
+  // Injektion (Typ-erhaltende Durchreichung).
+  const isDeclared = (key: string): boolean =>
+    schemaProps !== null && Object.prototype.hasOwnProperty.call(schemaProps, key);
+  const setIfDeclared = (key: string, value: unknown): void => {
+    if (isDeclared(key)) {
+      normalized[key] = value;
+    }
+  };
+
+  // Schema-bewusste Array-Konvertierung: schickt ein Aufrufer für einen
+  // Parameter, dessen inputSchema type: "array" deklariert, einen kommagetrennten String,
+  // wird er deterministisch zu einem Array gesplittet (Fehlerklasse „String statt Array",
+  // z. B. Open-Meteo current/daily). Einzelner Wert ohne Komma → ein-elementiges Array;
+  // leerer String bleibt unangetastet. Items-Typ number/integer → Number(), sonst String.
+  // Ungültige Elemente werden verworfen; bleibt nichts Brauchbares übrig, bleibt der Wert
+  // unangetastet (Fehler bleibt sichtbar statt ein leeres Array zu erzeugen).
+  for (const key of Object.keys(normalized)) {
+    if (schemaPropType(key) !== "array") continue;
+    const arrayValue = normalized[key];
+    if (typeof arrayValue !== "string") continue;
+    const trimmedArray = arrayValue.trim();
+    if (trimmedArray === "") continue;
+
+    const items = schemaProps?.[key]?.items;
+    const itemType =
+      items && typeof items === "object" && !Array.isArray(items) &&
+      typeof (items as Record<string, unknown>).type === "string"
+        ? (items as Record<string, unknown>).type as string
+        : undefined;
+    const parts = trimmedArray.split(",").map((part) => part.trim()).filter((part) => part !== "");
+    if (parts.length === 0) continue;
+    const converted = parts
+      .map((part) => {
+        if (itemType === "number" || itemType === "integer") {
+          const num = Number(part);
+          return Number.isFinite(num) ? num : null;
+        }
+        return part;
+      })
+      .filter((entry) => entry !== null);
+    if (converted.length === 0) continue;
+    normalized[key] = converted;
+  }
+
   // 1. Calendar ID mapping
   let calId: unknown = undefined;
   for (const key of ["calendarId", "calendar_id", "calendar", "calendarID", "id"]) {
@@ -95,9 +144,9 @@ export function normalizeToolArguments(
     calId = "primary";
   }
   if (calId !== undefined && typeof calId === "string") {
-    normalized["calendarId"] = calId;
-    normalized["calendar_id"] = calId;
-    normalized["calendar"] = calId;
+    setIfDeclared("calendarId", calId);
+    setIfDeclared("calendar_id", calId);
+    setIfDeclared("calendar", calId);
   }
 
   // 2. Summary / Title mapping
@@ -113,8 +162,8 @@ export function normalizeToolArguments(
     }
   }
   if (summaryVal) {
-    normalized["summary"] = summaryVal;
-    normalized["title"] = summaryVal;
+    setIfDeclared("summary", summaryVal);
+    setIfDeclared("title", summaryVal);
   }
 
   // 3. Description mapping
@@ -130,7 +179,7 @@ export function normalizeToolArguments(
     }
   }
   if (descVal) {
-    normalized["description"] = descVal;
+    setIfDeclared("description", descVal);
   }
 
   // 4. Time Min / Start mapping
@@ -221,26 +270,26 @@ export function normalizeToolArguments(
   }
 
   if (isoStart) {
-    normalized["timeMin"] = isoStart;
-    normalized["time_min"] = isoStart;
-    normalized["startsAt"] = isoStart;
-    normalized["startTime"] = isoStart;
-    normalized["start_time"] = isoStart;
+    setIfDeclared("timeMin", isoStart);
+    setIfDeclared("time_min", isoStart);
+    setIfDeclared("startsAt", isoStart);
+    setIfDeclared("startTime", isoStart);
+    setIfDeclared("start_time", isoStart);
     // C2-Fix (046 Schritt 3): start bleibt String, wenn das Schema String erwartet
     // ODER das Schema nichts sagt (typ-erhaltend). Objekt nur bei explizitem
     // Objekt-Schema (dateTime/timeZone) — z. B. Google-API-Stil.
     const wantsStartObj = schemaPropType("start") === "object" || eventPropType("start") === "object";
-    normalized["start"] = wantsStartObj ? (startObj || isoStart) : isoStart;
+    setIfDeclared("start", wantsStartObj ? (startObj || isoStart) : isoStart);
   }
 
   if (isoEnd) {
-    normalized["timeMax"] = isoEnd;
-    normalized["time_max"] = isoEnd;
-    normalized["endsAt"] = isoEnd;
-    normalized["endTime"] = isoEnd;
-    normalized["end_time"] = isoEnd;
+    setIfDeclared("timeMax", isoEnd);
+    setIfDeclared("time_max", isoEnd);
+    setIfDeclared("endsAt", isoEnd);
+    setIfDeclared("endTime", isoEnd);
+    setIfDeclared("end_time", isoEnd);
     const wantsEndObj = schemaPropType("end") === "object" || eventPropType("end") === "object";
-    normalized["end"] = wantsEndObj ? (endObj || isoEnd) : isoEnd;
+    setIfDeclared("end", wantsEndObj ? (endObj || isoEnd) : isoEnd);
   }
 
   // 6. Attendees normalization
@@ -273,7 +322,7 @@ export function normalizeToolArguments(
     }
 
     if (attendeesObjArr.length > 0) {
-      normalized["attendees"] = attendeesObjArr;
+      setIfDeclared("attendees", attendeesObjArr);
     }
   }
 
@@ -291,15 +340,18 @@ export function normalizeToolArguments(
       // sonst (object-Schema oder Schema ohne Typ-Angabe): Objekt durchreichen
     }
     // String-query bleibt String — nichts zu tun
-  } else if ("q" in normalized && typeof normalized.q === "string" && schemaPropType("query") !== "object") {
+  } else if (isDeclared("query") && "q" in normalized && typeof normalized.q === "string" && schemaPropType("query") !== "object") {
     normalized.query = normalized.q;
-  } else if ("search" in normalized && typeof normalized.search === "string" && schemaPropType("query") !== "object") {
+  } else if (isDeclared("query") && "search" in normalized && typeof normalized.search === "string" && schemaPropType("query") !== "object") {
     normalized.query = normalized.search;
   }
 
   // 8. Event object synchronization (for MCP tools expecting nested 'event' parameter)
+  // Nur bauen, wenn das Schema das verschachtelte 'event' wirklich deklariert —
+  // vorher entstand es bei jedem summary/start-Wert und löste bei strikten Servern
+  // die Ablehnung unbekannter Keys aus.
 
-  if (summaryVal || isoStart || schemaProps?.event) {
+  if (schemaProps?.event) {
     const eventSummary = summaryVal || "Termin";
     // C2-Fix (046 Schritt 3): event.start/event.end typ-erhaltend — String bei
     // String-Schema (ältere Google-MCP-Server) oder unbekanntem Schema, Objekt nur
@@ -317,6 +369,22 @@ export function normalizeToolArguments(
       end: eventEnd,
       attendees: eventAttendees
     };
+  }
+
+  // Harte Schema-Guard: bei strikten Schemas (additionalProperties === false) alle
+  // Keys entfernen, die das Schema nicht deklariert — verhindert die Ablehnung
+  // unbekannter Keys vollständig, auch für künftige Mapping-Erweiterungen.
+  // Leere/fehlende Whitelist → alle Keys raus.
+  const strictSchema = Boolean(
+    inputSchema && typeof inputSchema === "object" &&
+    (inputSchema as Record<string, unknown>).additionalProperties === false
+  );
+  if (strictSchema) {
+    for (const key of Object.keys(normalized)) {
+      if (!isDeclared(key)) {
+        delete normalized[key];
+      }
+    }
   }
 
   return normalized;
@@ -412,16 +480,6 @@ export function pruneMcpToolResult(
 function normalizeName(str: string): string {
   return str.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^_+|_+$/g, "");
 }
-
-/**
- * MCP Streamable-HTTP-Session-Cache (2026-08-16):
- * Moderne MCP-Server (z. B. Obsidian Local REST API) verlangen einen initialize-
- * Handshake und dann eine Mcp-Session-Id pro Folge-Request — sonst 400 "Server not initialized".
- * Key: serverId (Session ist pro Server; tenant-idempotent für denselben Server-Eintrag).
- */
-const mcpSessionCache = new Map<string, { sessionId: string; expiresAt: number }>();
-
-const MCP_SESSION_TTL_MS = 5 * 60 * 1000; // 5 Minuten (Server-Timeout üblich > 5 min)
 
 // Phase B/C (Plan 2026-08-19): SDK-Session-Pool — persistente Handles pro Server-Eintrag.
 // C.1: stdio-Lifecycle (idle/age-Recycle, Ressourcen-Limit 5, Temp-Cleanup) via serverLifecycle.ts.
@@ -564,21 +622,50 @@ async function withServerLock<T>(key: string, fn: () => Promise<T>): Promise<T> 
 // Entscheider = NUR Admin (Entscheid 2026-08-19); wartender Call pollt (2-s-Intervall)
 // bis zur Entscheidung oder dem Timeout (mcp_approval_timeout_s, Default 120 s).
 
-async function getMcpAdminConfig(tenantId: string): Promise<{ approvalTimeoutS: number; stdioMaxSessions: number }> {
-  if (isUsingFallback) return { approvalTimeoutS: 120, stdioMaxSessions: 5 };
+export async function getMcpAdminConfig(tenantId: string): Promise<{
+  approvalTimeoutS: number;
+  stdioMaxSessions: number;
+  mcpProtocolVersion: string | null;
+  mcpStdioEnvBase: Record<string, string>;
+  mcpOauthRefreshSkewS: number;
+}> {
+  const defaults = {
+    approvalTimeoutS: 120,
+    stdioMaxSessions: 5,
+    mcpProtocolVersion: null as string | null,
+    mcpStdioEnvBase: {} as Record<string, string>,
+    mcpOauthRefreshSkewS: 30,
+  };
+  if (isUsingFallback) return defaults;
   try {
     const res = await pool.query(
-      `SELECT mcp_approval_timeout_s, mcp_stdio_max_sessions FROM sys_integrations_louis_ai_config
+      `SELECT mcp_approval_timeout_s, mcp_stdio_max_sessions, mcp_protocol_version, mcp_stdio_env_base, mcp_oauth_refresh_skew_s
+       FROM sys_integrations_louis_ai_config
        WHERE tenant_id = $1 OR tenant_id = '1' ORDER BY CASE WHEN tenant_id = $1 THEN 0 ELSE 1 END LIMIT 1`,
       [tenantId]
     );
     const row = res.rows[0] || {};
+    const rawEnvBase = row.mcp_stdio_env_base;
+    let envBase: Record<string, string> = {};
+    if (typeof rawEnvBase === "string") {
+      try {
+        const parsed = JSON.parse(rawEnvBase);
+        envBase = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch {
+        envBase = {};
+      }
+    } else if (rawEnvBase && typeof rawEnvBase === "object" && !Array.isArray(rawEnvBase)) {
+      envBase = rawEnvBase as Record<string, string>;
+    }
     return {
-      approvalTimeoutS: row.mcp_approval_timeout_s ?? 120,
-      stdioMaxSessions: row.mcp_stdio_max_sessions ?? 5
+      approvalTimeoutS: row.mcp_approval_timeout_s ?? defaults.approvalTimeoutS,
+      stdioMaxSessions: row.mcp_stdio_max_sessions ?? defaults.stdioMaxSessions,
+      mcpProtocolVersion: row.mcp_protocol_version ?? defaults.mcpProtocolVersion,
+      mcpStdioEnvBase: envBase,
+      mcpOauthRefreshSkewS: row.mcp_oauth_refresh_skew_s ?? defaults.mcpOauthRefreshSkewS,
     };
   } catch {
-    return { approvalTimeoutS: 120, stdioMaxSessions: 5 };
+    return defaults;
   }
 }
 
@@ -712,6 +799,7 @@ async function getOrOpenSdkSession(server: McpExternalServer): Promise<McpSessio
       sdkSessionPool.delete(poolKey);
     } else {
       cached.lastUsedAt = now;
+      cached.callCount = (cached.callCount ?? 0) + 1;
       return cached.handle;
     }
   }
@@ -732,7 +820,8 @@ async function getOrOpenSdkSession(server: McpExternalServer): Promise<McpSessio
     handle,
     lastUsedAt: now,
     openedAt: now,
-    isStdio: server.transport_type === "stdio"
+    isStdio: server.transport_type === "stdio",
+    callCount: 0
   });
   startKeepalive(server, handle);
   return handle;
@@ -744,42 +833,6 @@ async function invalidateSdkSession(serverId: string): Promise<void> {
     await closePoolEntry(cached, { id_uuid: serverId } as McpExternalServer);
     sdkSessionPool.delete(serverId);
   }
-}
-
-/**
- * Stellt sicher, dass eine MCP-Streamable-HTTP-Session existiert (initialize-Handshake).
- * Gibt die Mcp-Session-Id zurück (oder undefined, wenn der Server keine Session verlangt).
- */
-async function ensureMcpSession(endpoint: string, headers: Record<string, string>, serverId: string): Promise<string | undefined> {
-  const cached = mcpSessionCache.get(serverId);
-  if (cached && cached.expiresAt > Date.now()) return cached.sessionId;
-
-  const initPayload = {
-    jsonrpc: "2.0",
-    id: 1,
-    method: "initialize",
-    params: {
-      protocolVersion: "2025-03-26",
-      capabilities: {},
-      clientInfo: { name: "louis-smart-crm", version: "1.0.0" }
-    }
-  };
-
-  const res = await mcpFetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: JSON.stringify(initPayload)
-  });
-
-  const sessionId = res.headers.get("mcp-session-id") || res.headers.get("Mcp-Session-Id") || undefined;
-  if (sessionId) {
-    mcpSessionCache.set(serverId, { sessionId, expiresAt: Date.now() + MCP_SESSION_TTL_MS });
-  }
-  // Auch ohne Session-Id ok (manche Server antworten direkt) — nur bei Fehler werfen
-  if (!res.ok && res.status !== 200) {
-    throw new Error(`MCP initialize fehlgeschlagen (${endpoint}): HTTP ${res.status} ${res.statusText}`);
-  }
-  return sessionId;
 }
 
 /**
@@ -819,42 +872,6 @@ export async function parseMcpResponseBody(res: Response, serverId?: string): Pr
     return lastAnswer ?? { raw: jsonBlocks.join("\n") };
   }
   try { return JSON.parse(trimmed); } catch { return { raw: trimmed }; }
-}
-
-/**
- * Zentraler HTTP-Fetch für MCP-Server (2026-08-16):
- * 1) Toleriert selbstsignierte TLS-Zertifikate für lokale MCP-Server (z. B. Obsidian
- *    Local REST API auf https://host.docker.internal:27124/mcp/) — sonst schlägt Node-fetch
- *    mit "fetch failed / DEPTH_ZERO_SELF_SIGNED_CERT" fehl, obwohl der Server läuft.
- *    Node-22-fetch respektiert https.Agent({rejectUnauthorized:false}) NICHT — nur der
- *    undici-Dispatcher mit connect-Option funktioniert zuverlässig.
- * 2) Sendet Accept: application/json, text/event-stream (MCP-Streaming-Protokoll — das
- *    Obsidian-Plugin antwortet sonst mit 406 "Not Acceptable").
- * Nur für https aktiv (TLS-Toleranz); Accept-Header für alle MCP-HTTP-Requests.
- */
-function mcpFetch(url: string, init?: RequestInit): Promise<Response> {
-  const headers: Record<string, string> = {
-    "Accept": "application/json, text/event-stream",
-    ...(init?.headers as Record<string, string> | undefined)
-  };
-  if (typeof url === "string" && url.startsWith("https://")) {
-    const dispatcher = new UndiciAgent({ connect: { rejectUnauthorized: false } });
-    return fetch(url, { ...init, headers, dispatcher } as RequestInit) as Promise<Response>;
-  }
-  return fetch(url, { ...init, headers } as RequestInit) as Promise<Response>;
-}
-
-// Phase 7 (#55): MCP-Timeout pro Aufruf — hängende MCP-Server dürfen den
-// Agent-Loop nie blockieren (Muster mcp.py:186). AbortController statt globalem Hängen.
-function mcpFetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 30000): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  return mcpFetch(url, { ...init, signal: controller.signal })
-    .finally(() => clearTimeout(timeoutId))
-    .catch((err) => {
-      const aborted = controller.signal.aborted;
-      throw new Error(`MCP-Request ${aborted ? `Timeout nach ${timeoutMs}ms` : "fehlgeschlagen"}: ${err instanceof Error ? err.message : String(err)}`);
-    });
 }
 
 function getAuthHeaders(server: McpExternalServer): Record<string, string> {
@@ -922,146 +939,66 @@ async function handleServerNotification(serverId: string, method: string): Promi
 
 export class McpClientEngine {
   static async getEnrichedServerEnvAndHeaders(server: McpExternalServer, tenantId: string = "1") {
-    const oauthToken = await getMcpOAuthToken(tenantId, server.id_uuid);
-    const envVars: Record<string, string> = { ...(server.env_vars || {}) };
+    const { mcpOauthRefreshSkewS, mcpStdioEnvBase } = await getMcpAdminConfig(tenantId);
+    const { token: oauthToken, reconnectRequired } = await getValidOAuthState(tenantId, server.id_uuid, mcpOauthRefreshSkewS);
+    if (reconnectRequired) await McpClientEngine.markOAuthReconnectRequired(server.id_uuid, tenantId);
+    // env_vars wird beim Speichern verschlüsselt; der Unterprozess braucht Klartext.
+    const envVars: Record<string, string> = { ...decryptEnvVarsSecrets(server.env_vars || {}) };
     const headers: Record<string, string> = getAuthHeaders(server);
 
-    const clientId = envVars["GOOGLE_CLIENT_ID"] || envVars["CLIENT_ID"] || process.env.GOOGLE_CLIENT_ID || "";
-    const clientSecret = envVars["GOOGLE_CLIENT_SECRET"] || envVars["CLIENT_SECRET"] || process.env.GOOGLE_CLIENT_SECRET || "";
+    // S21: Client-Identität aus den dedizierten OAuth-Spalten (nicht aus Env-Namen).
+    const clientId = server.oauth_client_id ?? "";
+    const clientSecret = server.oauth_client_secret_encrypted
+      ? decryptSecret(server.oauth_client_secret_encrypted) || ""
+      : "";
 
     const baseUrl = (process.env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/$/, "");
     const redirectUri = `${baseUrl}/api/mcp/oauth/callback`;
 
-    if (envVars["GOOGLE_CLIENT_ID"]) {
-      envVars["CLIENT_ID"] = envVars["GOOGLE_CLIENT_ID"];
-      envVars["GDRIVE_CLIENT_ID"] = envVars["GOOGLE_CLIENT_ID"];
-    }
-    if (envVars["GOOGLE_CLIENT_SECRET"]) {
-      envVars["CLIENT_SECRET"] = envVars["GOOGLE_CLIENT_SECRET"];
-      envVars["GDRIVE_CLIENT_SECRET"] = envVars["GOOGLE_CLIENT_SECRET"];
-      envVars["GDRIVE_SECRET"] = envVars["GOOGLE_CLIENT_SECRET"];
-    }
+    // S22: Konfigurationsverzeichnis (für home_mode='config_dir' + credential_files).
+    const uidPart = typeof process.getuid === "function" ? String(process.getuid()) : "app";
+    const mcpDir = path.join(os.tmpdir(), `louis-mcp-${uidPart}`, `mcp_server_${server.id_uuid}`);
+
+    // S22/S23: Home- und Basis-Umgebung datengetrieben.
+    applyHomeMode(envVars, server.home_mode, mcpDir);
+    applyStdioEnv(envVars, server.stdio_env, mcpStdioEnvBase);
 
     if (oauthToken) {
-      envVars["OAUTH_ACCESS_TOKEN"] = oauthToken.access_token;
-      envVars["ACCESS_TOKEN"] = oauthToken.access_token;
-      envVars["GOOGLE_ACCESS_TOKEN"] = oauthToken.access_token;
-      envVars["GDRIVE_ACCESS_TOKEN"] = oauthToken.access_token;
-
-      if (oauthToken.refresh_token) {
-        envVars["OAUTH_REFRESH_TOKEN"] = oauthToken.refresh_token;
-        envVars["REFRESH_TOKEN"] = oauthToken.refresh_token;
-        envVars["GOOGLE_REFRESH_TOKEN"] = oauthToken.refresh_token;
-        envVars["GDRIVE_REFRESH_TOKEN"] = oauthToken.refresh_token;
-      }
+      // S20: Token-Injektion über Konfiguration (token_env_map) — keine hartkodierten Namen.
+      applyTokenEnvMap(envVars, server.token_env_map, oauthToken);
 
       try {
-        // UID-spezifischer Temp-Pfad ( 2026-08-19): Docker-Exec-Diagnosen (root) und die
-        // App (User 'app', UID 999) kollidieren sonst auf demselben Ordner → EACCES für die App.
-        const uidPart = typeof process.getuid === "function" ? String(process.getuid()) : "app";
-        const mcpDir = path.join(os.tmpdir(), `louis-mcp-${uidPart}`, `mcp_server_${server.id_uuid}`);
-        if (!fs.existsSync(mcpDir)) {
-          fs.mkdirSync(mcpDir, { recursive: true });
-        }
-
-        const clientSecretsData = {
-          web: {
-            client_id: clientId,
-            client_secret: clientSecret,
-            redirect_uris: [redirectUri]
-          },
-          installed: {
-            client_id: clientId,
-            client_secret: clientSecret,
-            redirect_uris: [redirectUri]
-          }
-        };
-
-        const tokenData = {
+        // S21: Credential-Dateien über Vorlagen (credential_files) mit Pfad-Sandbox.
+        // Hartkodierte Dateinamen, cwd-Writes und Anbieter-Env-Namen entfallen ersatzlos;
+        // die konkreten Dateien kommen aus der Spalte credential_files des Server-Datensatzes.
+        const credentialContext: CredentialContext = {
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
           access_token: oauthToken.access_token,
           refresh_token: oauthToken.refresh_token || undefined,
           token_type: "Bearer",
           scope: oauthToken.scopes ? oauthToken.scopes.join(" ") : undefined,
-          expiry_date: oauthToken.expires_at ? new Date(oauthToken.expires_at).getTime() : undefined
+          expiry_date: oauthToken.expires_at ? new Date(oauthToken.expires_at).getTime() : undefined,
         };
 
-        const clientSecretsPath = path.join(mcpDir, "gcp-oauth.keys.json");
-        const credentialsKeysPath = path.join(mcpDir, "credentials.json");
-        const tokenFilePath = path.join(mcpDir, "token.json");
-        const gcalTokenFilePath = path.join(mcpDir, "mcp-google-calendar-token.json");
-
-        // Defensive Bereinigung ( 2026-08-19): Fremde Dateien (z. B. von root-Prozessen
-        // erstellt) blockieren das Überschreiben mit EACCES. Vor jedem Write: Datei entfernen
-        // (force — existiert nicht → kein Fehler), dann frisch schreiben → Rechte folgen dem
-        // aktuellen User. Der Ordner selbst wird nach dem mkdir auf den aktuellen User geprüft.
-        try {
-          fs.mkdirSync(mcpDir, { recursive: true, mode: 0o700 });
-        } catch {
-          // EACCES auf fremden Ordner → rekursiv entfernen (wenn möglich) + neu anlegen
-          fs.rmSync(mcpDir, { recursive: true, force: true });
-          fs.mkdirSync(mcpDir, { recursive: true, mode: 0o700 });
+        const files = buildCredentialFileList(
+          server.credential_files as CredentialFileSpec[] | null | undefined,
+          credentialContext,
+          mcpDir
+        );
+        for (const file of files) {
+          fs.mkdirSync(path.dirname(file.absolutePath), { recursive: true, mode: 0o700 });
+          fs.rmSync(file.absolutePath, { force: true });
+          fs.writeFileSync(file.absolutePath, file.content, { encoding: "utf8", mode: 0o600 });
+          if (file.env) {
+            // S27: der geschriebene Pfad wird dem Unterprozess unter dem gemappten
+            // Env-Namen bekannt gemacht (Feld credential_files[].env).
+            envVars[file.env] = file.absolutePath;
+          }
         }
-        const writeFresh = (p: string, data: string): void => {
-          fs.rmSync(p, { force: true });
-          fs.writeFileSync(p, data, { encoding: "utf8", mode: 0o600 });
-        };
-
-        // Write OAuth client keys files
-        writeFresh(clientSecretsPath, JSON.stringify(clientSecretsData, null, 2));
-        writeFresh(credentialsKeysPath, JSON.stringify(clientSecretsData, null, 2));
-
-        // Write token files
-        writeFresh(tokenFilePath, JSON.stringify(tokenData, null, 2));
-        writeFresh(gcalTokenFilePath, JSON.stringify(tokenData, null, 2));
-
-        // Also write in process.cwd as fallbacks
-        try {
-          fs.writeFileSync(path.join(process.cwd(), "gcp-oauth.keys.json"), JSON.stringify(clientSecretsData, null, 2), "utf8");
-          fs.writeFileSync(path.join(process.cwd(), "credentials.json"), JSON.stringify(clientSecretsData, null, 2), "utf8");
-          fs.writeFileSync(path.join(process.cwd(), "mcp-google-calendar-token.json"), JSON.stringify(tokenData, null, 2), "utf8");
-          fs.writeFileSync(path.join(process.cwd(), "token.json"), JSON.stringify(tokenData, null, 2), "utf8");
-        } catch {
-          // ignore cwd write errors
-        }
-
-        // Environment variables for different MCP implementations
-        envVars["CREDENTIALS_PATH"] = credentialsKeysPath;
-        envVars["GOOGLE_CREDENTIALS_PATH"] = credentialsKeysPath;
-        envVars["GCAL_CREDENTIALS_PATH"] = credentialsKeysPath;
-        envVars["GOOGLE_CALENDAR_CREDENTIALS_PATH"] = credentialsKeysPath;
-
-        // 051 (2026-08-21): SOTA-Server @cocal/google-calendar-mcp — liest Credentials via
-        // GOOGLE_OAUTH_CREDENTIALS und Tokens via GOOGLE_CALENDAR_MCP_TOKEN_PATH. Ohne den
-        // Token-Pfad sucht der SOTA unter $HOME/.config/google-calendar-mcp/tokens.json
-        // (HOME=mcpDir → falscher Ort) und startet den OAuth-Flow neu. Deshalb MUSS
-        // GOOGLE_CALENDAR_MCP_TOKEN_PATH auf die bereits geschriebene token.json zeigen.
-        envVars["GOOGLE_OAUTH_CREDENTIALS"] = clientSecretsPath;
-        envVars["GOOGLE_CALENDAR_MCP_TOKEN_PATH"] = tokenFilePath;
-
-        envVars["GMAIL_OAUTH_PATH"] = clientSecretsPath;
-        envVars["GDRIVE_OAUTH_PATH"] = clientSecretsPath;
-
-        envVars["GMAIL_CREDENTIALS_PATH"] = tokenFilePath;
-        envVars["GDRIVE_CREDENTIALS_PATH"] = tokenFilePath;
-
-        // mcp-gmail ( 2026-08-19): unterstützt KEINEN Env-Pfad für die OAuth-Keys —
-        // es sucht ~/.gmail-mcp/gcp-oauth.keys.json (HOME-abhängig). HOME der App ist /app
-        // (root:root, 0755) → mkdir ~/.gmail-mcp scheitert mit EACCES. Fix: HOME auf den
-        // UID-Temp-Ordner setzen + die Keys dort im .gmail-mcp-Unterordner ablegen.
-        // npm_config_cache explizit auf /app/.npm (Volume) — bleibt unabhängig von HOME persistent.
-        envVars["HOME"] = mcpDir;
-        envVars["npm_config_cache"] = "/app/.npm";
-        try {
-          const gmailMcpDir = path.join(mcpDir, ".gmail-mcp");
-          fs.mkdirSync(gmailMcpDir, { recursive: true, mode: 0o700 });
-          writeFresh(path.join(gmailMcpDir, "gcp-oauth.keys.json"), JSON.stringify(clientSecretsData, null, 2));
-          writeFresh(path.join(gmailMcpDir, "token.json"), JSON.stringify(tokenData, null, 2));
-        } catch (err) {
-          console.warn(`[MCP Engine] Could not write gmail-mcp keys:`, err);
-        }
-
       } catch (err) {
-        console.warn(`[MCP Engine] Could not write temporary OAuth credentials files:`, err);
+        console.warn(`[MCP Engine] Could not write credential files:`, err);
       }
 
       if (!headers["Authorization"]) {
@@ -1134,20 +1071,9 @@ export class McpClientEngine {
       let stdoutData = "";
       let stderrData = "";
 
-      const childEnv: Record<string, string> = {
-        ...process.env,
-        npm_config_cache: "/tmp/.npm",
-        NPM_CONFIG_CACHE: "/tmp/.npm",
-        npm_config_userconfig: "/tmp/.npmrc",
-        npm_config_update_notifier: "false",
-        HOME: process.env.HOME && process.env.HOME !== "/app" ? process.env.HOME : "/tmp",
-        ...envVars
-      };
-      if (!childEnv.npm_config_cache) {
-        childEnv.npm_config_cache = "/tmp/.npm";
-      }
-      if (!childEnv.NPM_CONFIG_CACHE) {
-        childEnv.NPM_CONFIG_CACHE = "/tmp/.npm";
+      const childEnv: Record<string, string> = {};
+      for (const [k, v] of Object.entries({ ...process.env, ...envVars })) {
+        if (typeof v === "string") childEnv[k] = v;
       }
       const child = spawn(
  // Auf Windows ist npx eine .cmd-Datei — spawn braucht cmd /c als Wrapper,
@@ -1240,7 +1166,7 @@ export class McpClientEngine {
             id: "init_1",
             method: "initialize",
             params: {
-              protocolVersion: "2026-08-01",
+              protocolVersion: LATEST_PROTOCOL_VERSION,
               capabilities: {},
               clientInfo: { name: "louis-smart-crm-mcp-engine", version: "1.0.0" }
             }
@@ -1291,7 +1217,9 @@ export class McpClientEngine {
     const now = new Date().toISOString();
     let rawTools: Array<{ name: string; description?: string; inputSchema?: unknown; annotations?: { readOnlyHint?: boolean } }> = [];
 
-    const oauthToken = await getMcpOAuthToken(tenantId, server.id_uuid);
+    const { mcpOauthRefreshSkewS } = await getMcpAdminConfig(tenantId);
+    const { token: oauthToken, reconnectRequired } = await getValidOAuthState(tenantId, server.id_uuid, mcpOauthRefreshSkewS);
+    if (reconnectRequired) await McpClientEngine.markOAuthReconnectRequired(server.id_uuid, tenantId);
     if (server.auth_type === "oauth2" && !oauthToken) {
       throw new Error(`OAuth 2.0 Autorisierung erforderlich: Bitte klicken Sie bei "${server.server_name}" auf "OAuth Autorisieren", um Zugriff auf den Service zu gewähren.`);
     }
@@ -1362,10 +1290,59 @@ export class McpClientEngine {
       await this.upsertDiscoveredTool(discoveredTool);
     }
 
+    // Aufraeumen: Werkzeuge, die der Server nicht mehr meldet, entfernen. Diese Stelle ist nur
+    // erreichbar, wenn die Abfrage erfolgreich war (jeder Fehler oben wirft) — ein Ausfall darf
+    // keine Werkzeugliste leeren. Eine leere Antwort wird als Ausnahme gewertet und loescht nichts.
+    if (rawTools.length > 0) {
+      const removed = await this.removeUndiscoveredTools(
+        server.id_uuid,
+        tenantId,
+        discoveredTools.map((t) => t.normalized_tool_name)
+      );
+      if (removed > 0) {
+        console.log(`[MCP-Discovery] ${removed} nicht mehr gemeldete(s) Werkzeug(e) von "${server.server_name}" entfernt.`);
+      }
+    }
+
     // Mark server as healthy
     await this.updateServerStatus(server.id_uuid, "healthy", now, null);
 
     return discoveredTools;
+  }
+
+  /**
+   * Entfernt gespeicherte Werkzeuge, die der Server bei einer erfolgreichen Abfrage nicht mehr
+   * gemeldet hat. Massstab ist der normalisierte Name — ueber ihn wird aufgeloest.
+   */
+  private static async removeUndiscoveredTools(
+    serverId: string,
+    tenantId: string,
+    keepNormalized: string[]
+  ): Promise<number> {
+    if (isUsingFallback) {
+      const list = fallbackStore.mcp_discovered_tools || [];
+      const before = list.length;
+      fallbackStore.mcp_discovered_tools = list.filter(
+        (t) =>
+          !(
+            t.server_id_uuid === serverId &&
+            (t.tenant_id === tenantId || t.tenant_id === "1") &&
+            !keepNormalized.includes(t.normalized_tool_name)
+          )
+      );
+      const removed = before - fallbackStore.mcp_discovered_tools.length;
+      if (removed > 0) saveFallbackStore();
+      return removed;
+    }
+
+    const res = await pool.query(
+      `DELETE FROM sys_mcp_discovered_tools
+       WHERE server_id_uuid = $1
+         AND (tenant_id = $2 OR tenant_id = '1')
+         AND normalized_tool_name <> ALL($3::text[])`,
+      [serverId, tenantId, keepNormalized]
+    );
+    return res.rowCount ?? 0;
   }
 
   /**
@@ -1465,23 +1442,40 @@ export class McpClientEngine {
         (server as ServerWithConfig).supports_parallel_tool_calls === true &&
         server.transport_type !== "stdio";
 
+      const isUnauthorized = (text: string): boolean =>
+        /401|unauthorized|invalid_token|token expired|token.*abgelaufen/i.test(text);
+
       const callBlock = async (): Promise<void> => {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             const handle = await getOrOpenSdkSession(server);
             const res = await sessionCallTool(handle, tool.original_tool_name, normalizedArgs);
           if (res.error) {
-            // Retry NUR bei toter Session/Verbindung — Timeout ist ein echter Fehler (kein Retry, sonst doppelte Latenz)
-            if (!res.timedOut && /not connected|closed|beendet|exit|session not found|not initialized|invalid session|404/i.test(res.error)) {
+            // Timeout: Session invalidieren (vergiftete Session → nächster Call öffnet frisch),
+            // aber KEIN Retry (sonst doppelte Ausführung). Andere tote Session → invalidieren + 1 Retry.
+            if (res.timedOut) {
+              await invalidateSdkSession(server.id_uuid).catch(() => undefined);
+            } else if (/not connected|closed|beendet|exit|session not found|not initialized|invalid session|404/i.test(res.error)) {
               await invalidateSdkSession(server.id_uuid).catch(() => undefined);
               if (attempt === 0) continue; // 1 Retry mit frischer Session
+            } else if (attempt === 0 && server.auth_type === "oauth2" && isUnauthorized(res.error)) {
+              // S17: 401 → genau einmal Refresh erzwingen, dann mit frischer Session wiederholen.
+              await forceRefreshOAuthToken(tenantId, server.id_uuid);
+              await invalidateSdkSession(server.id_uuid).catch(() => undefined);
+              continue;
             }
             error = sanitizeErrorText(res.error);
             break;
           } else if (res.isError) {
             // MCP-Fehlerantworten NIE als Erfolg behandeln (B3): Text aus content[0] ziehen
             const content = res.content as Array<{ type?: string; text?: string }> | undefined;
-            error = sanitizeErrorText(content?.[0]?.text || "MCP-Tool meldete einen Fehler (isError)");
+            const text = content?.[0]?.text || "";
+            if (attempt === 0 && server.auth_type === "oauth2" && isUnauthorized(text)) {
+              await forceRefreshOAuthToken(tenantId, server.id_uuid);
+              await invalidateSdkSession(server.id_uuid).catch(() => undefined);
+              continue;
+            }
+            error = sanitizeErrorText(text || "MCP-Tool meldete einen Fehler (isError)");
             break;
           } else {
             success = true;
@@ -1504,10 +1498,7 @@ export class McpClientEngine {
         await withServerLock(server.id_uuid, callBlock);
       }
 
-      if (success && result !== null && result !== undefined) {
-        const pruned = pruneMcpToolResult(result);
-        result = pruned.data;
-      }
+      // Ergebnis roh zurückgeben — die LLM-Kontext-Kürzung (pruneMcpToolResult) passiert im Agent-Pfad.
     } catch (err) {
       success = false;
       error = sanitizeErrorText(err instanceof Error ? err.message : String(err));
@@ -1829,15 +1820,42 @@ export class McpClientEngine {
     );
   }
 
+  // S19: OAuth-Token nicht erneuerbar → klarer Zustand am Server, den das Formular zeigt.
+  // Der nächste erfolgreiche Ping/Lifecycle setzt den Status wieder auf den Messwert.
+  static async markOAuthReconnectRequired(serverId: string, tenantId: string): Promise<void> {
+    const message = "OAuth-Token abgelaufen — erneut verbinden erforderlich";
+    if (isUsingFallback) {
+      if (!fallbackStore.mcp_external_servers) fallbackStore.mcp_external_servers = [];
+      const s = fallbackStore.mcp_external_servers.find(
+        (srv) => srv.id_uuid === serverId && (srv.tenant_id === tenantId || srv.tenant_id === "1")
+      );
+      if (s) {
+        s.health_status = "reconnect_required";
+        s.last_error_message = message;
+        s.updated_at = new Date().toISOString();
+        saveFallbackStore();
+      }
+      return;
+    }
+
+    await pool.query(
+      `UPDATE sys_mcp_external_servers
+       SET health_status = 'reconnect_required', last_error_message = $1, updated_at_utc = CURRENT_TIMESTAMP
+       WHERE id_uuid = $2 AND (tenant_id = $3 OR tenant_id = '1')`,
+      [message, serverId, tenantId]
+    );
+  }
+
   private static async upsertDiscoveredTool(tool: McpDiscoveredTool): Promise<void> {
     if (isUsingFallback) {
       if (!fallbackStore.mcp_discovered_tools) fallbackStore.mcp_discovered_tools = [];
       const idx = fallbackStore.mcp_discovered_tools.findIndex(
-        (t) => t.server_id_uuid === tool.server_id_uuid && t.original_tool_name === tool.original_tool_name
+        (t) => t.server_id_uuid === tool.server_id_uuid && t.normalized_tool_name === tool.normalized_tool_name
       );
       if (idx >= 0) {
         fallbackStore.mcp_discovered_tools[idx] = {
           ...fallbackStore.mcp_discovered_tools[idx],
+          original_tool_name: tool.original_tool_name,
           normalized_tool_name: tool.normalized_tool_name,
           description: tool.description,
           input_schema: tool.input_schema,
@@ -1855,7 +1873,8 @@ export class McpClientEngine {
         id_uuid, tenant_id, server_id_uuid, original_tool_name, normalized_tool_name,
         description, input_schema, is_enabled_for_louis, is_enabled_for_ui, category, last_discovered_at
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
-      ON CONFLICT (tenant_id, server_id_uuid, original_tool_name) DO UPDATE SET
+      ON CONFLICT (tenant_id, server_id_uuid, normalized_tool_name) DO UPDATE SET
+        original_tool_name = EXCLUDED.original_tool_name,
         normalized_tool_name = EXCLUDED.normalized_tool_name,
         description = EXCLUDED.description,
         input_schema = EXCLUDED.input_schema,

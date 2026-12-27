@@ -36,7 +36,9 @@ domain. Tool *names* and input schemas are English; the human-readable tool
 
 - A running Louis Smart CRM stack. From the project directory:
   `docker compose up -d` — then open `http://localhost:3000` and complete the
-  first-login flow.
+  first-login flow. (Before the first start, copy `.env.example` to `.env` and
+  set `POSTGRES_PASSWORD` to a strong password of your own — without it the
+  stack aborts with „POSTGRES_PASSWORD is required".)
 - Hermes Agent installed (`hermes --version`).
 
 Everything below assumes Louis runs on the same host as your agent

@@ -184,7 +184,7 @@ export async function resolveTargetEntityId(
   try {
     if (hasContactRef && !hasCompanyRef) {
       if (isUsingFallback) {
-        const c = (fallbackStore.contacts || []).find((x: { tenant_id?: string; full_legal_name?: string; email_address?: string; first_name?: string; last_name?: string }) =>
+        const c = (fallbackStore.contacts || []).find((x) =>
           x.tenant_id === tenantId && (
             (x.email_address || "").toLowerCase() === searchTerm.toLowerCase() ||
             (x.full_legal_name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -227,7 +227,7 @@ export async function resolveTargetEntityId(
     }
     if (hasCompanyRef) {
       if (isUsingFallback) {
-        const c = (fallbackStore.companies || []).find((x: { tenant_id?: string; full_legal_name?: string; email_address?: string }) =>
+        const c = (fallbackStore.companies || []).find((x) =>
           x.tenant_id === tenantId && (
             (x.email_address || "").toLowerCase() === searchTerm.toLowerCase() ||
             (x.full_legal_name || "").toLowerCase().includes(searchTerm.toLowerCase())
@@ -753,7 +753,7 @@ Generiere einen kompakten Absatz für die Notiz (maximal 500 Zeichen).
           tenantId,
           eventType: "UPDATE",
           entityType: associatedContactId ? "CONTACT" : "COMPANY",
-          entityId: associatedContactId || associatedCompanyId,
+          entityId: associatedContactId || associatedCompanyId || undefined,
           eventDetails: `CRM Kontaktnotiz via AI-Workflow angehängt: ${noteContent}`,
           actorIdentity: "ai_workflow"
         });

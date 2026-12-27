@@ -1,3 +1,9 @@
+## 🚀 Release v2.2.0: Eigene Oberflächen und generische Anbindungen
+
+Mit **2.2.0** wird Louis zur Plattform: Sie erweitern das CRM um eigene Ansichten und Funktionen — die UI-Plugins entstehen ohne Programmierkenntnisse aus einer Beschreibung oder als TypeScript-Datei und erscheinen als eigene Seite, Kachel oder Admin-Tab. Zugleich ist die Anbindung jetzt generisch: jeder Dienst lässt sich über den MCP-Zugang verbinden, mit oder ohne OAuth, und die Zugangsdaten liegen verschlüsselt.
+
+**Was sich verbessert:** Statt fest verdrahteter Verbindungen und manuell gepflegter Oberflächen ist alles konfigurierbar und erweiterbar — vom eigenen Plugin bis zur OAuth-Anbindung mit automatischer Token-Erneuerung. Der Telegram-Dienst verlangt vor der Konfiguration einen Nachweis, und der Start ist mit der Umgebungs-Vorlage klar geführt. Werkzeug-Aufrufe halten strikt das Schema des Ziel-Dienstes ein, Listen-Parameter kommen als echte Listen an, und der Plugin-Builder schreibt Listen von vornherein korrekt.
+
 ## 🚀 Release v2.1.17: Robuster im Eigenbetrieb
 
 Mit **2.1.17** wird Louis deutlich robuster, wenn Sie die Software auf dem eigenen Server betreiben — und zuverlässiger im Alltag bei E-Mails, Listen und der Datenherkunft.
@@ -109,6 +115,10 @@ Und Louis wird im Alltag noch ein Stück aufmerksamer: Beantwortet er im Chat ei
 Louis Smart CRM ist und bleibt ein Projekt für Alle: offen, individualisierbar und mit wachsender Qualität — jede Version wird gründlich geprüft, damit Louis im Alltag zuverlässig für euch arbeitet. Viel Freude damit!
 
 ---
+
+## 🚀 Release v2.1.2: Die Zuverlässigkeits-Runde
+
+**Louis 2.1.2 — die Zuverlässigkeits-Runde.** Der Google-Kalender funktioniert jetzt zuverlässig (Wechsel auf einen aktiv gepflegten Server, Termine anlegen/ändern/löschen live verifiziert), die Obsidian-Suche findet endlich immer das Richtige (doppelt-verschachtelte Anfragen behoben), und Louis verbraucht deutlich weniger Tokens (−61 % bei komplexen Anfragen). Ganz neu: Louis zeigt dir **live beim Antworten**, welches Tool er gerade nutzt — über dem Eingabefeld und als Denk-Verlauf in der Nachricht.
 
 ## 🚀 Release v2.1.0: MCP-Client-Engine, Chatprofile & Qualitätsausbau
 
@@ -238,6 +248,7 @@ Wir freuen uns, das **große 2.0.0-Release** von **Louis Smart CRM** vorzustelle
 ```bash
 git clone https://github.com/ren-AI-ssanceDE/Louis-Smart-CRM.git
 cd Louis-Smart-CRM
+cp .env.example .env   # darin POSTGRES_PASSWORD auf ein eigenes sicheres Passwort setzen
 docker compose up --build -d
 ```
 
@@ -348,4 +359,8 @@ npm run dev
 # 3. Docker-Compose (vorkonfiguriert inkl. PostgreSQL + pgvector)
 docker-compose up --build -d
 
+## 🚀 Release v1.0.0: Die erste stabile Version
 
+Wir freuen uns, die allererste stabile Version von **Louis Smart CRM** zu veröffentlichen! Dieses Release liefert ein intelligentes, typsicheres und vollständig gesetzeskonformes CRM-System für den modernen B2B- und B2G-Geschäftsverkehr. Louis SMART CRM wurde speziell für für Solo-Selbstständige, Gründer, Kleinunternehmen und Mini-Teams entwickelt.
+
+Sichere und rechtskonforme Rechnungen nach europäischen Norm **EN 16931**, des **ZUGFeRD-Standards (2.2+) / Factur-X 1.0** und der deutschen **XRechnung 3.0** (inklusive Leitweg-ID-Validierung für Behörden).

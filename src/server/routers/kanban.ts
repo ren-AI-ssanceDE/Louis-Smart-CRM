@@ -61,7 +61,7 @@ export const kanbanRouter = router({
           const now = new Date().toISOString();
           const defaultBoard = {
             id_uuid: defaultBoardId,
-            tenant_id: ctx.tenantId,
+            tenant_id: ctx.tenantId ?? "1",
             title: "Haupt-Kanban",
             description: "Standard Projektboard",
             color: "#3b82f6",
@@ -72,7 +72,7 @@ export const kanbanRouter = router({
           fallbackStore.kanbanBoards = [defaultBoard];
           fallbackStore.kanbanColumns = DEFAULT_COLUMNS.map((col, idx) => ({
             id_uuid: uuidv4(),
-            tenant_id: ctx.tenantId,
+            tenant_id: ctx.tenantId ?? "1",
             board_id: defaultBoardId,
             title: col.title,
             position: idx,
@@ -83,7 +83,7 @@ export const kanbanRouter = router({
           fallbackStore.kanbanCards = [];
           saveFallbackStore();
         }
-        return fallbackStore.kanbanBoards;
+        return fallbackStore.kanbanBoards ?? [];
       }
 
       // PostgreSQL
@@ -199,7 +199,9 @@ export const kanbanRouter = router({
         const newBoard = {
           ...sanitized,
           id_uuid: id,
-          tenant_id: ctx.tenantId,
+          tenant_id: ctx.tenantId ?? "1",
+          color: sanitized.color ?? '#3b82f6',
+          is_default: sanitized.is_default ?? false,
           created_at_utc: now,
           updated_at_utc: now
         };
@@ -209,7 +211,7 @@ export const kanbanRouter = router({
         DEFAULT_COLUMNS.forEach((col, idx) => {
           fallbackStore.kanbanColumns!.push({
             id_uuid: uuidv4(),
-            tenant_id: ctx.tenantId,
+            tenant_id: ctx.tenantId ?? "1",
             board_id: id,
             title: col.title,
             position: idx,
@@ -244,7 +246,7 @@ export const kanbanRouter = router({
         );
       }
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'kanban.board_created', { id_uuid: id, title: sanitized.title });
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.board_created', { id_uuid: id, title: sanitized.title });
       return { id_uuid: id };
     }),
 
@@ -320,7 +322,9 @@ export const kanbanRouter = router({
         const newCol = {
           ...sanitized,
           id_uuid: id,
-          tenant_id: ctx.tenantId,
+          tenant_id: ctx.tenantId ?? "1",
+          position: sanitized.position ?? 0,
+          color_accent: sanitized.color_accent ?? '#64748b',
           created_at_utc: now,
           updated_at_utc: now
         };
@@ -425,7 +429,7 @@ export const kanbanRouter = router({
 
       // column_id muss zum board_id gehoeren — klare Meldung statt Mismatch-Karte/FK-Rohfehler
       try {
-        await resolveKanbanColumn(ctx.tenantId, sanitized.board_id, sanitized.column_id);
+        await resolveKanbanColumn(ctx.tenantId ?? "1", sanitized.board_id, sanitized.column_id);
       } catch (e) {
         throw new TRPCError({
           code: "BAD_REQUEST",
@@ -459,17 +463,20 @@ export const kanbanRouter = router({
         const newCard = {
           ...sanitized,
           status: cardStatus,
+          priority: sanitized.priority ?? 'medium',
+          position: sanitized.position ?? 0,
+          labels: sanitized.labels ?? [],
           company_id_uuid: companyId,
           contact_id_uuid: contactId,
           id_uuid: id,
-          tenant_id: ctx.tenantId,
+          tenant_id: ctx.tenantId ?? "1",
           created_at_utc: now,
           updated_at_utc: now
         };
         fallbackStore.kanbanCards.push(newCard);
         saveFallbackStore();
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_created', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_created', {
           id_uuid: id,
           card_id: id,
           board_id: sanitized.board_id,
@@ -507,7 +514,7 @@ export const kanbanRouter = router({
         ]
       );
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_created', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_created', {
         id_uuid: id,
         card_id: id,
         board_id: sanitized.board_id,
@@ -566,7 +573,7 @@ export const kanbanRouter = router({
         };
         saveFallbackStore();
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_updated', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_updated', {
           id_uuid: sanitized.id_uuid,
           card_id: sanitized.id_uuid,
           board_id: sanitized.board_id,
@@ -601,7 +608,7 @@ export const kanbanRouter = router({
         ]
       );
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_updated', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_updated', {
         id_uuid: sanitized.id_uuid,
         card_id: sanitized.id_uuid,
         board_id: sanitized.board_id,
@@ -622,7 +629,7 @@ export const kanbanRouter = router({
         fallbackStore.kanbanCards = (fallbackStore.kanbanCards || []).filter(c => c.id_uuid !== input.card_id_uuid);
         saveFallbackStore();
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_deleted', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_deleted', {
           id_uuid: input.card_id_uuid,
           card_id: input.card_id_uuid
         });
@@ -635,7 +642,7 @@ export const kanbanRouter = router({
         [input.card_id_uuid, ctx.tenantId]
       );
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_deleted', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_deleted', {
         id_uuid: input.card_id_uuid,
         card_id: input.card_id_uuid
       });
@@ -655,7 +662,7 @@ export const kanbanRouter = router({
 
         // Ziel-Spalte muss zum Board der Karte gehoeren
         try {
-          await resolveKanbanColumn(ctx.tenantId, card.board_id, input.target_column_id_uuid);
+          await resolveKanbanColumn(ctx.tenantId ?? "1", card.board_id, input.target_column_id_uuid);
         } catch (e) {
           throw new TRPCError({
             code: 'BAD_REQUEST',
@@ -676,7 +683,7 @@ export const kanbanRouter = router({
 
         saveFallbackStore();
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_moved', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_moved', {
           id_uuid: card.id_uuid,
           card_id: card.id_uuid,
           board_id: card.board_id,
@@ -702,7 +709,7 @@ export const kanbanRouter = router({
 
       // Ziel-Spalte muss zum Board der Karte gehoeren
       try {
-        await resolveKanbanColumn(ctx.tenantId, card.board_id, input.target_column_id_uuid);
+        await resolveKanbanColumn(ctx.tenantId ?? "1", card.board_id, input.target_column_id_uuid);
       } catch (e) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
@@ -728,7 +735,7 @@ export const kanbanRouter = router({
         [input.target_column_id_uuid, input.new_position, newStatus, input.card_id_uuid, ctx.tenantId]
       );
 
-      workflowEventBus.emitEvent(ctx.tenantId, 'kanban.card_moved', {
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'kanban.card_moved', {
         id_uuid: card.id_uuid,
         card_id: card.id_uuid,
         board_id: card.board_id,
@@ -782,7 +789,7 @@ export const kanbanRouter = router({
     .input(z.object({ approval_id_uuid: z.string().uuid() }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const now = new Date().toISOString();
       const approver = ctx.session?.user?.email || "Admin";
 
@@ -978,7 +985,7 @@ export const kanbanRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const now = new Date().toISOString();
 
       if (isUsingFallback) {
@@ -1034,7 +1041,7 @@ export const kanbanRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const now = new Date().toISOString();
 
       if (isUsingFallback) {

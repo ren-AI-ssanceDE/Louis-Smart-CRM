@@ -94,13 +94,32 @@ function renderMarkdown(text: string): React.ReactNode {
   );
 }
 
-export const Council = () => {
+// von aussen angesprungene Ratssitzung.
+type OpenRecord = { id?: string; seq: number };
+
+export const Council = ({ openRecord }: { openRecord?: OpenRecord }) => {
   const { t } = useTranslation(['council', 'common']);
   // Query & Mutation API
   const { data: settings, isLoading: isSettingsLoading } = trpc.getSettings.useQuery();
   const { data: sessions = [], isLoading: isSessionsLoading, refetch: refetchSessions } = trpc.getCouncilSessions.useQuery();
   
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+
+  // Sitzung ueber ihre Kennung oeffnen (Liste ist bereits geladen).
+  // Erst oeffnen, wenn die Sitzungsliste geladen ist.
+  const geoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.id || geoeffnet.current === openRecord.seq) return;
+    if (sessions.some((s) => s.id === openRecord.id)) {
+      geoeffnet.current = openRecord.seq;
+      setSelectedSessionId(openRecord.id);
+      return;
+    }
+    if (!isSessionsLoading) {
+      geoeffnet.current = openRecord.seq;
+      toast.error(t('common:record_not_found'));
+    }
+  }, [openRecord?.seq, sessions, isSessionsLoading]);
   const { data: activeSessionData, isLoading: isActiveSessionLoading, refetch: refetchActiveSession } = trpc.getCouncilSession.useQuery(
     { id: selectedSessionId || '' },
     { enabled: !!selectedSessionId }
@@ -1006,7 +1025,7 @@ export const Council = () => {
             </button>
             <button
               type="button"
-              onClick={() => deleteSessionMutation.mutate({ id: sessionToDelete })}
+              onClick={() => deleteSessionMutation.mutate({ id: sessionToDelete ?? '' })}
               disabled={deleteSessionMutation.isPending}
               className="flex items-center gap-2 px-4 h-11 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl transition-colors uppercase tracking-wider shadow-lg shadow-red-600/20"
             >

@@ -17,7 +17,8 @@ import {
   Brain,
   FileSpreadsheet,
   Users,
-  KanbanSquare
+  KanbanSquare,
+  Puzzle
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/utils';
@@ -47,6 +48,7 @@ interface SidebarProps {
   timezone: string;
   isLouisAiOpen: boolean;
   setIsLouisAiOpen: (open: boolean) => void;
+  pluginMenuItems?: Array<{ id: string; label: string }>;
 }
 
 interface MenuItem {
@@ -147,7 +149,7 @@ const SortableSidebarItem: React.FC<SortableSidebarItemProps> = ({
   );
 };
 
-export const Sidebar = ({ activeTab, setActiveTab, timezone, isLouisAiOpen, setIsLouisAiOpen }: SidebarProps) => {
+export const Sidebar = ({ activeTab, setActiveTab, timezone, isLouisAiOpen, setIsLouisAiOpen, pluginMenuItems }: SidebarProps) => {
   const { t, i18n } = useTranslation(['common', 'sidebar']);
   const [isOpen, setIsOpen] = React.useState(true);
   const [isLocked, setIsLocked] = React.useState(true);
@@ -308,6 +310,35 @@ export const Sidebar = ({ activeTab, setActiveTab, timezone, isLouisAiOpen, setI
             </div>
           </SortableContext>
         </DndContext>
+
+        {pluginMenuItems && pluginMenuItems.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-white/5 space-y-1">
+            {pluginMenuItems.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => setActiveTab(item.id)}
+                  className={cn(
+                    "w-full flex items-center gap-3 px-3 py-3 rounded-lg transition-all duration-300 group relative cursor-pointer",
+                    !isOpen && "justify-center px-0",
+                    isActive
+                      ? "bg-primary-light border border-white/5 text-white"
+                      : "text-slate-500 hover:bg-primary-light hover:text-white"
+                  )}
+                >
+                  <Puzzle size={20} className={cn(
+                    "shrink-0 transition-transform",
+                    isActive ? "text-accent-orange" : "group-hover:text-accent-blue"
+                  )} />
+                  {isOpen && (
+                    <span className="font-bold text-sm tracking-wide truncate">{item.label}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className={cn("p-6 space-y-4 border-t border-white/5 transition-all text-center", !isOpen && "px-2")}>

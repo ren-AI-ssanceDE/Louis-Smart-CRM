@@ -8,20 +8,25 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatCurrency } from '../lib/math';
-import { Company, Invoice } from '../types';
 import { trpc } from '../lib/trpc';
 import { cn, getDueDateStatus, PAYMENT_METHODS } from '../lib/utils';
 import { Dialog } from '../components/ui/Dialog';
 import { MailDialog } from '../components/MailDialog';
 import { CompanyProfile } from '../components/CompanyProfile';
 import { FileBrowser } from '../components/FileBrowser';
-import { CompanySchema } from '../lib/schemas';
+import { CompanyFullSchema, InvoiceFullSchema, CompanySchema } from '../lib/schemas';
 import { z } from 'zod';
 
-export const Companies = () => {
+type CompanyFull = z.infer<typeof CompanyFullSchema>;
+type InvoiceFull = z.infer<typeof InvoiceFullSchema>;
+
+// von aussen angesprungener Datensatz.
+type OpenRecord = { id?: string; seq: number };
+
+export const Companies = ({ openRecord }: { openRecord?: OpenRecord }) => {
   const { t, i18n } = useTranslation(['companies', 'common', 'dashboard', 'offers', 'validation_errors']);
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
-  const [selectedCompany, setSelectedCompany] = React.useState<Company | null>(null);
+  const [selectedCompany, setSelectedCompany] = React.useState<CompanyFull | null>(null);
   const [isEditing, setIsEditing] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
@@ -53,7 +58,7 @@ export const Companies = () => {
 
   // Finalize (Zahlung erhalten) States
   const [isFinalizeDialogOpen, setIsFinalizeDialogOpen] = React.useState(false);
-  const [finalizeInvoice, setFinalizeInvoice] = React.useState<Invoice | null>(null);
+  const [finalizeInvoice, setFinalizeInvoice] = React.useState<InvoiceFull | null>(null);
   const [finalizeDate, setFinalizeDate] = React.useState(new Date().toISOString().split('T')[0]);
   const [finalizeMethod, setFinalizeMethod] = React.useState('transfer');
   const [finalizeAmount, setFinalizeAmount] = React.useState(0);
@@ -81,7 +86,7 @@ export const Companies = () => {
     }
   });
 
-  const handleEmitPaymentClick = (invoice: Invoice) => {
+  const handleEmitPaymentClick = (invoice: InvoiceFull) => {
     setFinalizeInvoice(invoice);
     setFinalizeDate(new Date().toISOString().split('T')[0]);
     setFinalizeMethod('transfer');
@@ -99,6 +104,24 @@ export const Companies = () => {
   const { data: myCompany } = trpc.getMyCompany.useQuery();
   const { data: invoices = [] } = trpc.getInvoices.useQuery();
   const { data: offers = [] } = trpc.getOffers.useQuery();
+
+  // Die Liste ist bereits geladen — kein neuer Endpunkt, kein Neuaufbau.
+  // Die Liste kann beim ersten Rendern noch laden: dann NICHT als "nicht gefunden" melden,
+  // sondern warten, bis sie da ist (der Effekt laeuft bei neuen Daten erneut).
+  const geoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.id || geoeffnet.current === openRecord.seq) return;
+    const treffer = companies.find((c) => c.id_uuid === openRecord.id);
+    if (treffer) {
+      geoeffnet.current = openRecord.seq;
+      handleOpenProfile(treffer as CompanyFull);
+      return;
+    }
+    if (!isLoading) {
+      geoeffnet.current = openRecord.seq;
+      toast.error(t('common:record_not_found'));
+    }
+  }, [openRecord?.seq, companies, isLoading]);
 
   const companyInvoices = React.useMemo(() => {
     if (!selectedCompany) return [];
@@ -190,7 +213,7 @@ export const Companies = () => {
     }
   };
 
-  const renderCell = (colKey: string, company: Company) => {
+  const renderCell = (colKey: string, company: CompanyFull) => {
     switch (colKey) {
       case 'responsible':
         return (
@@ -203,7 +226,7 @@ export const Companies = () => {
                   const contactsList = await utils.client.getContacts.query();
                   const match = contactsList.find(c => c.full_legal_name?.toLowerCase() === company.responsible_person?.toLowerCase());
                   if (match) {
-                    localStorage.setItem('open_contact_id', match.id_uuid);
+                    localStorage.setItem('open_contact_id', match.id_uuid ?? '');
                   }
                 } catch (_) {}
                 window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'contacts' }));
@@ -292,7 +315,7 @@ export const Companies = () => {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              localStorage.setItem('open_create_invoice_for_company_id', company.id_uuid);
+              localStorage.setItem('open_create_invoice_for_company_id', company.id_uuid ?? '');
               window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'invoices' }));
             }}
             className="px-3 py-1.5 rounded bg-accent-orange/10 hover:bg-accent-orange text-accent-orange hover:text-white border border-accent-orange/25 font-bold text-[9px] uppercase tracking-wider transition-all duration-200 cursor-pointer active:scale-95 flex items-center gap-1.5"
@@ -307,7 +330,7 @@ export const Companies = () => {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              localStorage.setItem('open_create_offer_for_company_id', company.id_uuid);
+              localStorage.setItem('open_create_offer_for_company_id', company.id_uuid ?? '');
               window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'offers' }));
             }}
             className="px-3 py-1.5 rounded bg-accent-blue/10 hover:bg-accent-blue text-accent-blue hover:text-white border border-accent-blue/25 font-bold text-[9px] uppercase tracking-wider transition-all duration-200 cursor-pointer active:scale-95 flex items-center gap-1.5"
@@ -445,7 +468,7 @@ export const Companies = () => {
     }
   });
 
-  const exportCompanyToCSV = (comp: Company) => {
+  const exportCompanyToCSV = (comp: CompanyFull) => {
     const headers = i18n.language === 'en' ? [
       "ID", "Company Name", "VAT ID", "Tax Number", "Responsible Person",
       "Street", "House Number", "City", "Postal Code", "Country",
@@ -499,13 +522,13 @@ export const Companies = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `backup_firma_${comp.full_legal_name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.csv`);
+    link.setAttribute("download", `backup_firma_${(comp.full_legal_name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_')}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  const handleOpenProfile = (company: Company) => {
+  const handleOpenProfile = (company: CompanyFull) => {
     setSelectedCompany(company);
     setIsEditing(true);
     setIsDialogOpen(true);
@@ -573,7 +596,7 @@ export const Companies = () => {
       if (selectedCompany) {
         updateCompanyMutation.mutate({ 
           ...validatedData, 
-          id_uuid: selectedCompany.id_uuid,
+          id_uuid: selectedCompany.id_uuid ?? '',
           last_updated_at_utc: selectedCompany.updated_at_utc
         });
       } else {
@@ -1142,7 +1165,7 @@ export const Companies = () => {
                           <button
                             type="button"
                             onClick={() => {
-                              localStorage.setItem('open_create_invoice_for_company_id', selectedCompany.id_uuid);
+                              localStorage.setItem('open_create_invoice_for_company_id', selectedCompany.id_uuid ?? '');
                               window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'invoices' }));
                               setIsDialogOpen(false);
                             }}
@@ -1215,7 +1238,7 @@ export const Companies = () => {
                                       )}
                                       <button
                                         type="button"
-                                        onClick={() => handleDownloadPdf(inv.id_uuid)}
+                                        onClick={() => handleDownloadPdf(inv.id_uuid ?? '')}
                                         className="p-2 bg-primary-light border border-white/5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer active:scale-95"
                                         title={t('invoices:download_pdf_action', { defaultValue: 'PDF herunterladen' })}
                                       >
@@ -1223,7 +1246,7 @@ export const Companies = () => {
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handleDownloadXml(inv.id_uuid)}
+                                        onClick={() => handleDownloadXml(inv.id_uuid ?? '')}
                                         className="p-2 bg-primary-light border border-white/5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer active:scale-95"
                                         title={t('invoices:download_xml_action', { defaultValue: 'ZUGFeRD XML herunterladen' })}
                                       >
@@ -1240,7 +1263,7 @@ export const Companies = () => {
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            localStorage.setItem('open_invoice_id', inv.id_uuid);
+                                            localStorage.setItem('open_invoice_id', inv.id_uuid ?? '');
                                             window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'invoices' }));
                                             setIsDialogOpen(false);
                                           }}
@@ -1269,7 +1292,7 @@ export const Companies = () => {
                           <button
                             type="button"
                             onClick={() => {
-                              localStorage.setItem('open_create_offer_for_company_id', selectedCompany.id_uuid);
+                              localStorage.setItem('open_create_offer_for_company_id', selectedCompany.id_uuid ?? '');
                               window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'offers' }));
                               setIsDialogOpen(false);
                             }}
@@ -1386,7 +1409,7 @@ export const Companies = () => {
                           <div className="bg-primary-dark border-2 border-white/5 p-6 rounded-xl">
                             <FileBrowser 
                               type="companies" 
-                              id={selectedCompany.id_uuid} 
+                              id={selectedCompany.id_uuid ?? ''} 
                               name={selectedCompany.full_legal_name} 
                             />
                           </div>
@@ -1691,7 +1714,7 @@ export const Companies = () => {
               onClick={() => {
                 if (finalizeInvoice) {
                   finalizeInvoiceMutation.mutate({
-                    id_uuid: finalizeInvoice.id_uuid,
+                    id_uuid: finalizeInvoice.id_uuid ?? '',
                     payment_date: finalizeDate,
                     payment_method: finalizeMethod,
                     payment_amount: finalizeAmount

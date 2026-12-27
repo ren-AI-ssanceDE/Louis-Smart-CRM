@@ -1,6 +1,6 @@
 # 💻 Installation, Systemstart & Deployment
 
-> Dieses Dokument erklärt, wie Sie **Louis Smart CRM** auf Ihrem Rechner oder Server zum Laufen bringen — von den Voraussetzungen bis zum Produktivbetrieb. Letzte Aktualisierung: August 2026.
+> Dieses Dokument erklärt, wie Sie **Louis Smart CRM** auf Ihrem Rechner oder Server zum Laufen bringen — von den Voraussetzungen bis zum Produktivbetrieb. Letzte Aktualisierung: Dezember 2026.
 
 ---
 
@@ -15,17 +15,19 @@ Für den **einfachsten Weg** (Docker) benötigen Sie nur:
 
 **Keine Datenbank-Kenntnisse nötig:** Ohne eigene Datenbank startet das System automatisch im „Offline-Modus“ (lokale Speicherung). Für den Testbetrieb ist das völlig ausreichend.
 
-## So starten Sie (in 3 Schritten)
+## So starten Sie (in 4 Schritten)
 
-1. **Projektordner öffnen** und einmalig den Befehl ausführen:
+1. **Umgebung anlegen:** Kopieren Sie die Datei `.env.example` nach `.env` und setzen Sie darin `POSTGRES_PASSWORD` auf ein eigenes, sicheres Passwort. Ohne diesen Wert bricht der Start mit „POSTGRES_PASSWORD is required" ab.
+
+2. **Projektordner öffnen** und einmalig den Befehl ausführen:
    ```bash
    docker compose up --build -d
    ```
    Der Computer lädt und startet jetzt automatisch alle benötigten Bausteine (Datenbank, App, KI-Spracherkennung …). Das dauert beim ersten Mal einige Minuten.
 
-2. **Im Browser öffnen:** `http://localhost:3000`
+3. **Im Browser öffnen:** `http://localhost:3000`
 
-3. **Anmelden** — fertig! 🎉
+4. **Anmelden** — fertig! 🎉
 
 ## Was Sie im Alltag wissen sollten
 
@@ -67,6 +69,8 @@ PGHOST=localhost
 PGPORT=5432
 PGUSER=user
 PGPASSWORD=password
+# Pflicht für docker compose (DB-Container-Passwort) — eigenes sicheres Passwort setzen
+POSTGRES_PASSWORD=change_me_strong_password
 PGDATABASE=louis_crm
 
 # Auth.js

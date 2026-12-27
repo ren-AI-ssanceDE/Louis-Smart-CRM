@@ -25,7 +25,10 @@ import { MailDialog } from "../components/MailDialog";
 import { BatchExportOffersDialog } from "../components/BatchExportOffersDialog";
 import { AiTextGeneratorDialog } from "../components/AiTextGeneratorDialog";
 
-export const Offers = () => {
+// von aussen angesprungenes Angebot.
+type OpenRecord = { id?: string; seq: number };
+
+export const Offers = ({ openRecord }: { openRecord?: OpenRecord }) => {
   const { t, i18n } = useTranslation(["offers", "common", "invoices"]);
   const utils = trpc.useContext();
 
@@ -117,7 +120,7 @@ export const Offers = () => {
   const [closingText, setClosingText] = React.useState("");
   const [offerStatus, setOfferStatus] = React.useState<"draft" | "sent" | "accepted" | "rejected">("draft");
   const [offerLineItems, setOfferLineItems] = React.useState<OfferLineItem[]>([
-    { position: 1, description: "", quantity: 1, unit_code: "PCE", unit_price: 0, vat_rate: 19, total_net: 0, total_gross: 0 }
+    { position: 1, description: "", quantity: 1, unit_code: "H87", unit_price: 0, vat_rate: 19, total_net: 0, total_gross: 0 }
   ]);
   const [isSubmitAttempted, setIsSubmitAttempted] = React.useState(false);
 
@@ -432,6 +435,25 @@ export const Offers = () => {
 
   // Queries
   const { data: offers = [], isLoading: isOffersLoading, refetch: refetchOffers } = trpc.getOffers.useQuery();
+
+  // Angebot ueber seine Kennung oeffnen (Liste ist bereits geladen).
+  // Erst oeffnen, wenn die Liste geladen ist.
+  const geoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.id || geoeffnet.current === openRecord.seq) return;
+    const treffer = offers.find((a) => a.id_uuid === openRecord.id);
+    if (treffer) {
+      geoeffnet.current = openRecord.seq;
+      // Derselbe Weg wie der Klick in der Liste (Vorschau mit vollstaendigem Angebot).
+      setSelectedOffer(treffer as Offer);
+      setIsPreviewOpen(true);
+      return;
+    }
+    if (!isOffersLoading) {
+      geoeffnet.current = openRecord.seq;
+      toast.error(t('common:record_not_found'));
+    }
+  }, [openRecord?.seq, offers, isOffersLoading]);
   const { data: templates = [], isLoading: isTemplatesLoading } = trpc.getTemplates.useQuery();
   const { data: itemTemplatesRaw = [] } = trpc.getInvoiceItemTemplates.useQuery();
   const offerItemTemplates = React.useMemo(() => 
@@ -625,7 +647,7 @@ export const Offers = () => {
     updateClosingText("");
     setOfferStatus("draft");
     setOfferLineItems([
-      { position: 1, description: "", quantity: 1, unit_code: "PCE", unit_price: 0, vat_rate: 19, total_net: 0, total_gross: 0, is_text_position: false }
+      { position: 1, description: "", quantity: 1, unit_code: "H87", unit_price: 0, vat_rate: 19, total_net: 0, total_gross: 0, is_text_position: false }
     ]);
     setIsOfferDialogOpen(true);
   };
@@ -726,7 +748,7 @@ export const Offers = () => {
   const handleDeleteOffer = (id: string) => {
     const offer = offers.find(o => o.id_uuid === id);
     if (offer) {
-      setOfferToDelete(offer);
+      setOfferToDelete(offer as Offer);
       setIsDeleteConfirmOpen(true);
     }
   };
@@ -773,7 +795,7 @@ export const Offers = () => {
         position: prev.length + 1,
         description: "",
         quantity: 1,
-        unit_code: "PCE",
+        unit_code: "H87",
         unit_price: 0,
         vat_rate: 19,
         total_net: 0,
@@ -790,7 +812,7 @@ export const Offers = () => {
         position: prev.length + 1,
         description: "",
         quantity: 1,
-        unit_code: "PCE",
+        unit_code: "H87",
         unit_price: 0,
         vat_rate: 19,
         total_net: 0,
@@ -814,7 +836,7 @@ export const Offers = () => {
         position: isFirstItemEmpty ? 1 : prev.length + 1,
         description: template.description || template.template_name_text || "",
         quantity: template.quantity || 1,
-        unit_code: template.unit_code || "PCE",
+        unit_code: template.unit_code || "H87",
         unit_price: template.unit_price || 0,
         vat_rate: template.vat_rate !== undefined && template.vat_rate !== null ? template.vat_rate : 19,
         total_net: (template.quantity || 1) * (template.unit_price || 0),
@@ -1084,7 +1106,7 @@ export const Offers = () => {
                         {company ? (
                           <button
                             onClick={() => {
-                              localStorage.setItem('open_company_id', company.id_uuid);
+                              localStorage.setItem('open_company_id', company.id_uuid ?? '');
                               window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'companies' }));
                             }}
                             className="text-neutral-white hover:text-accent-blue font-bold text-left underline decoration-white/10 decoration-dashed underline-offset-4 cursor-pointer transition-colors"
@@ -1358,7 +1380,7 @@ export const Offers = () => {
                             key={c.id_uuid}
                             type="button"
                             onClick={() => {
-                              setSelectedCompanyId(c.id_uuid);
+                              setSelectedCompanyId(c.id_uuid ?? '');
                               setIsCompanyDropdownOpen(false);
                               setCompanySearchQuery("");
                             }}
@@ -1452,7 +1474,7 @@ export const Offers = () => {
                               key={c.id_uuid}
                               type="button"
                               onClick={() => {
-                                setSelectedContactId(c.id_uuid);
+                                setSelectedContactId(c.id_uuid ?? '');
                                 setIsContactDropdownOpen(false);
                                 setContactSearchQuery("");
                               }}
@@ -2059,11 +2081,10 @@ export const Offers = () => {
                                   )}
                                 />
                                 <select
-                                  value={item.unit_code || 'PCE'}
+                                  value={item.unit_code || 'H87'}
                                   onChange={(e) => handleUpdateLineItem(idx, { unit_code: e.target.value })}
                                   className="bg-primary-dark border border-white/5 rounded-xl px-2 py-3 text-xs font-black text-slate-400 focus:outline-none tracking-wider min-w-[75px]"
                                 >
-                                  <option value="PCE">{t("invoices:units.H87") || "Stk."}</option>
                                   <option value="HUR">{t("invoices:units.HUR") || "Std."}</option>
                                   <option value="MON">{t("invoices:units.MON") || "Monate"}</option>
                                   <option value="DAY">{t("invoices:units.DAY") || "Tage"}</option>
@@ -2683,7 +2704,7 @@ export const Offers = () => {
                                           {item.quantity}
                                         </td>
                                         <td className="py-2.5 px-3 text-[9pt] font-normal text-slate-900 text-right w-[8%] align-top">
-                                          {item.unit_code === "HUR" ? t("invoices:units.HUR", { defaultValue: "Std." }) : (item.unit_code === "PCE" ? t("invoices:units.PCE", { defaultValue: "Stk." }) : item.unit_code)}
+                                          {item.unit_code === "HUR" ? t("invoices:units.HUR", { defaultValue: "Std." }) : (item.unit_code === "H87" || item.unit_code === "C62" ? t("invoices:units.H87", { defaultValue: "Stk." }) : item.unit_code)}
                                         </td>
                                         <td className="py-2.5 px-3 text-[9pt] font-normal text-slate-900 text-right w-[15%] align-top">
                                           {formatCurrency(item.unit_price, selectedOffer.currency_code)}
@@ -2855,7 +2876,7 @@ export const Offers = () => {
       <BatchExportOffersDialog
         isOpen={isBatchExportOpen}
         onClose={() => setIsBatchExportOpen(false)}
-        offers={offers}
+        offers={offers as Offer[]}
         companies={companies}
         contacts={contacts}
       />

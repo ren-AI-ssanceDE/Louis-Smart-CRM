@@ -57,7 +57,7 @@ import { WorkflowLearnSuggestionSchema, SubTaskSpecSchema, VerifySubtaskArgsSche
 import { ModelUsageMetadata, ConversationMessage, GovernanceAction, SubTaskResult, TenantAiConfig } from "../../types.js";
 import { vaultToolKind, vaultWriteBaseName, VAULT_WRITE_ACTION_MAP } from "./vaultToolClassification.js";
 import { ToolCall } from "../../types/inference.js";
-import { McpClientEngine } from "../mcp/mcpClientEngine.js";
+import { McpClientEngine, pruneMcpToolResult } from "../mcp/mcpClientEngine.js";
 import { buildPromptTokensBreakdown } from "./tokenBreakdown.js";
 import { evaluateGovernanceRules } from "./governance.js";
 import { vaultSearch, vaultReadText, readUserMemoryVault, writeUserMemoryVault, resolveSkillFiles, normalizeQueryValue } from "./vaultStore.js";
@@ -891,7 +891,7 @@ export class AgentRuntime {
       console.warn("Failed to get learned workflows:", err);
     }
 
-    let mcpDiscoveredTools: Array<{ normalized_tool_name: string; description?: string; original_tool_name: string; input_schema?: unknown }> = [];
+    let mcpDiscoveredTools: Array<{ normalized_tool_name: string; description?: string | null; original_tool_name: string; input_schema?: unknown }> = [];
     try {
       mcpDiscoveredTools = await McpClientEngine.listToolsForLouis(context.tenantId, context.mcpRefreshIntervalS ?? null, context.sessionId);
     } catch (err) {
@@ -942,7 +942,7 @@ export class AgentRuntime {
 
     const learnedWorkflowsStr = learnedWorkflows.length > 0
       ? "\n## Learned Workflow Custom Macro-Tools:\n" + learnedWorkflows
-          .map((w, idx) => `${idx + allCatalogTools.length + mcpDiscoveredTools.length + 1}. 'workflow_${w.workflow_name.replace(/[^a-zA-Z0-9_]/g, '_')}': ${w.workflow_description || w.description || 'Custom workflow'}`).join('\n') +
+          .map((w, idx) => `${idx + allCatalogTools.length + mcpDiscoveredTools.length + 1}. 'workflow_${(w.workflow_name ?? '').replace(/[^a-zA-Z0-9_]/g, '_')}': ${w.workflow_description || w.description || 'Custom workflow'}`).join('\n') +
         "\n\n### VERBINDLICH: Wenn der Nutzer einen gelernten Workflow starten will (z. B. \"Starte <Name>\" oder \"Führe <Name> aus\"), rufe IMMER das zugehörige 'workflow_<name>'-Tool auf — führe die Workflow-Schritte NIEMALS einzeln als create_*/send_*-Tools aus. Ein einzelner Schritt ohne den Workflow-Mechanismus erzeugt nur einen Entwurf ohne Ausführung."
       : '';
 
@@ -1375,8 +1375,8 @@ ${context.attachments && context.attachments.length > 0 ? `\n## Angehängte Date
             learnedWorkflows
               .filter((w) => w.is_active !== false)
               .map((w) => ({
-                name: `workflow_${w.workflow_name.replace(/[^a-zA-Z0-9_]/g, "_")}`,
-                desc: `'workflow_${w.workflow_name.replace(/[^a-zA-Z0-9_]/g, "_")}': Führt den gelernten Workflow '${w.workflow_name}' aus. Query JSON: { query: "optionale Start-Parameter oder Anweisung" }`
+                name: `workflow_${(w.workflow_name ?? '').replace(/[^a-zA-Z0-9_]/g, "_")}`,
+                desc: `'workflow_${(w.workflow_name ?? '').replace(/[^a-zA-Z0-9_]/g, "_")}': Führt den gelernten Workflow '${w.workflow_name ?? ''}' aus. Query JSON: { query: "optionale Start-Parameter oder Anweisung" }`
               }))
           ),
           ...buildNativeTools([
@@ -1812,8 +1812,9 @@ Formulate a concise, professional, and complete final answer to the user in ${ta
         for (const res of failedWorkflowResults) {
           const suffix = res.toolName.slice("workflow_".length);
           const wf = workflows.find((w) => w.workflow_name === suffix)
-            || workflows.find((w) => w.workflow_name.replace(/[^a-zA-Z0-9_]/g, "_") === suffix);
+            || workflows.find((w) => (w.workflow_name ?? '').replace(/[^a-zA-Z0-9_]/g, "_") === suffix);
           if (!wf) continue;
+          if (!wf.id_uuid) continue;
           const errSnippet = truncateResult(res.result, 300).slice(0, 450);
           const pitfall = `Workflow '${wf.workflow_name}': ${errSnippet}`.slice(0, 500);
           await appendSkillPitfall(context.tenantId, wf.id_uuid, pitfall);
@@ -2941,7 +2942,7 @@ ${toolTrace}`;
           { tool_id_uuid: mcpTool.id_uuid, arguments: parsedArgs },
           context.tenantId
         );
-        result = mcpRes.success ? mcpRes.result : `MCP Error (${mcpRes.server_name}): ${mcpRes.error}`;
+        result = mcpRes.success ? pruneMcpToolResult(mcpRes.result).data : `MCP Error (${mcpRes.server_name}): ${mcpRes.error}`;
       } else {
         result = `Unknown tool: ${toolName}`;
       }

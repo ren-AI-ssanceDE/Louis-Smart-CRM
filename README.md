@@ -2,8 +2,8 @@
 
 <img width="2064" height="1110" alt="louis_smart_crm_release" src="https://www.ren-ai-ssance.de/wp-content/uploads/2026/09/louis_crm.jpg" />
 
-> **Version 2.1.17** — Das KI-gestützte CRM für kleine Unternehmen, Freiberufler und Solo-Selbstständige.
-> Highlight der Version: Robuster im Eigenbetrieb — E-Mails mit klarer Rückmeldung bei zu großen Anhängen, vollständige Listen trotz überlanger Daten und lokal erreichbare Dienste.
+> **Version 2.2.0** — Das KI-gestützte CRM für kleine Unternehmen, Freiberufler und Solo-Selbstständige.
+> Highlight der Version: Eigene Oberflächen und Funktionen per UI-Plugin sowie die generische Anbindung beliebiger Dienste — mit oder ohne OAuth.
 > Probier's aus - einfach herunterladen und installieren!
 ---
 
@@ -26,10 +26,11 @@ Louis Smart CRM ist ein webbasiertes CRM mit eingebautem KI-Assistenten. Du arbe
 
 ### Start & Login
 
-1. **Volume-Setup:** `npm run setup:volumes` — erkennt das vorhandene PostgreSQL-Volume auf deinem System (kein Umbenennen, deine Daten bleiben unangetastet) und schreibt den Namen in `.env` (frische Installationen legen automatisch `louis-crm_postgres_data` an)
-2. Stack starten: `docker compose up -d` (siehe Teil 2)
-3. Browser öffnen: **http://localhost:3000**
-4. Login: `admin@louis-crm.de` / `admin` (beim ersten Login ändern!)
+1. **Umgebung anlegen:** `.env.example` nach `.env` kopieren und darin `POSTGRES_PASSWORD` auf ein eigenes, sicheres Passwort setzen (Pflicht für `docker compose up`, sonst Abbruch „POSTGRES_PASSWORD is required").
+2. **Volume-Setup:** `npm run setup:volumes` — erkennt das vorhandene PostgreSQL-Volume auf deinem System (kein Umbenennen, deine Daten bleiben unangetastet) und schreibt den Namen in `.env` (frische Installationen legen automatisch `louis-crm_postgres_data` an)
+3. Stack starten: `docker compose up -d` (siehe Teil 2)
+4. Browser öffnen: **http://localhost:3000**
+5. Login: `admin@louis-crm.de` / `admin` (beim ersten Login ändern!)
 
 ### KI-Assistent — so arbeitest du mit Louis
 

@@ -31,7 +31,10 @@ const getUnitDisplay = (code: string | undefined, t: TFunction) => {
   return t(`units.${code || 'HUR'}`, { defaultValue: code || 'HUR' });
 };
 
-export const Invoices = () => {
+// von aussen angesprungene Rechnung.
+type OpenRecord = { id?: string; seq: number };
+
+export const Invoices = ({ openRecord }: { openRecord?: OpenRecord }) => {
   const { t, i18n } = useTranslation(['invoices', 'common', 'offers']);
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = React.useState(false);
@@ -302,6 +305,24 @@ export const Invoices = () => {
 
   // tRPC Queries & Mutations
   const { data: invoices = [], isLoading: loadingInvoices } = trpc.getInvoices.useQuery();
+
+  // Rechnung ueber ihre Kennung oeffnen (Liste ist bereits geladen).
+  // Erst oeffnen, wenn die Liste geladen ist.
+  const geoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.id || geoeffnet.current === openRecord.seq) return;
+    const treffer = invoices.find((r) => r.id_uuid === openRecord.id);
+    if (treffer) {
+      geoeffnet.current = openRecord.seq;
+      setSelectedInvoice(treffer as Invoice);
+      setIsPreviewOpen(true);
+      return;
+    }
+    if (!loadingInvoices) {
+      geoeffnet.current = openRecord.seq;
+      toast.error(t('common:record_not_found'));
+    }
+  }, [openRecord?.seq, invoices, loadingInvoices]);
   const { data: companies = [], isLoading: loadingCompanies } = trpc.getCompanies.useQuery();
   const { data: contacts = [], isLoading: loadingContacts } = trpc.getContacts.useQuery();
   const { data: myCompany } = trpc.getMyCompany.useQuery();
@@ -805,7 +826,7 @@ export const Invoices = () => {
       const comp = companies.find(c => c.id_uuid === targetCompId);
       if (comp) {
         setEditingInvoiceId(null);
-        setSelectedCompanyId(comp.id_uuid);
+        setSelectedCompanyId(comp.id_uuid ?? '');
         setCompanySearchQuery(comp.full_legal_name);
         setAssociatedContactId('');
         setBankAccount(myCompany?.bank_name || 'Standard');
@@ -892,7 +913,7 @@ export const Invoices = () => {
       return;
     }
 
-    setEditingInvoiceId(invoice.id_uuid);
+    setEditingInvoiceId(invoice.id_uuid ?? null);
     setSelectedCompanyId(invoice.associated_company_id || '');
     setCompanySearchQuery(invoice.company_name || '');
     setAssociatedContactId(invoice.associated_contact_id || '');
@@ -1392,7 +1413,7 @@ export const Invoices = () => {
                     
                     <div className="relative" ref={activeMenuId === invoice.id_uuid ? menuContainerRef : null}>
                       <button 
-                        onClick={() => setActiveMenuId(activeMenuId === invoice.id_uuid ? null : invoice.id_uuid)}
+                        onClick={() => setActiveMenuId(activeMenuId === invoice.id_uuid ? null : invoice.id_uuid ?? null)}
                         className={cn(
                           "p-3 rounded-xl transition-all",
                           activeMenuId === invoice.id_uuid ? "text-white bg-slate-800" : "text-slate-500 hover:text-white hover:bg-slate-800"
@@ -1425,7 +1446,7 @@ export const Invoices = () => {
                                 type="button"
                                 onClick={() => {
                                   setActiveMenuId(null);
-                                  finalizeDraftMutation.mutate({ id_uuid: invoice.id_uuid });
+                                  finalizeDraftMutation.mutate({ id_uuid: invoice.id_uuid ?? '' });
                                 }}
                                 className="w-full px-5 py-3 flex items-center gap-3 text-xs font-bold text-amber-400 hover:text-amber-300 hover:bg-white/5 transition-colors text-left font-display uppercase tracking-wider"
                               >
@@ -1466,7 +1487,7 @@ export const Invoices = () => {
                                 if (invoice.payment_status === 'draft') {
                                   toast.error(t('invoices:draft_download_blocked', { defaultValue: 'Entwurf kann erst nach Buchung heruntergeladen werden.' }));
                                 } else {
-                                  handleDownloadPdf(invoice.id_uuid);
+                                  handleDownloadPdf(invoice.id_uuid ?? '');
                                 }
                               }}
                               className={cn(
@@ -1483,7 +1504,7 @@ export const Invoices = () => {
                                 if (invoice.payment_status === 'draft') {
                                   toast.error(t('invoices:draft_download_blocked', { defaultValue: 'Entwurf kann erst nach Buchung heruntergeladen werden.' }));
                                 } else {
-                                  handleDownloadXml(invoice.id_uuid);
+                                  handleDownloadXml(invoice.id_uuid ?? '');
                                 }
                               }}
                               className={cn(
@@ -1628,7 +1649,7 @@ export const Invoices = () => {
                             key={c.id_uuid}
                             type="button"
                             onClick={() => {
-                              setSelectedCompanyId(c.id_uuid);
+                              setSelectedCompanyId(c.id_uuid ?? '');
                               setCompanySearchQuery("");
                               setAssociatedContactId(""); // Reset contact person
                               setContactSearchQuery("");
@@ -1718,7 +1739,7 @@ export const Invoices = () => {
                               key={ct.id_uuid}
                               type="button"
                               onClick={() => {
-                                setAssociatedContactId(ct.id_uuid);
+                                setAssociatedContactId(ct.id_uuid ?? '');
                                 setContactSearchQuery("");
                                 setIsContactDropdownOpen(false);
                               }}
@@ -2885,7 +2906,7 @@ export const Invoices = () => {
                 <button 
                   onClick={() => {
                     if (selectedInvoice) {
-                      generatePdfMutation.mutate({ invoiceId: selectedInvoice.id_uuid, locale: i18n.language });
+                      generatePdfMutation.mutate({ invoiceId: selectedInvoice.id_uuid ?? '', locale: i18n.language });
                     }
                   }}
                   disabled={generatePdfMutation.isPending}
@@ -3005,7 +3026,7 @@ export const Invoices = () => {
         recipientName={mailRecipientName}
         invoice={mailSelectedInvoice || undefined}
         associatedType={mailSelectedInvoice?.associated_contact_id ? 'contacts' : mailSelectedInvoice?.associated_company_id ? 'companies' : undefined}
-        associatedId={mailSelectedInvoice?.associated_contact_id || mailSelectedInvoice?.associated_company_id}
+        associatedId={(mailSelectedInvoice?.associated_contact_id || mailSelectedInvoice?.associated_company_id) ?? undefined}
         associatedName={mailRecipientName}
       />
 
@@ -3088,7 +3109,7 @@ export const Invoices = () => {
                   disabled={deleteInvoiceMutation.isPending}
                   onClick={() => {
                     if (invoiceToDelete) {
-                      deleteInvoiceMutation.mutate({ id_uuid: invoiceToDelete.id_uuid });
+                      deleteInvoiceMutation.mutate({ id_uuid: invoiceToDelete.id_uuid ?? '' });
                     }
                   }}
                   className="bg-red-600 text-white px-8 py-2.5 rounded-xl font-black uppercase text-[10px] tracking-[0.2em] hover:bg-red-700 transition-all shadow-xl shadow-red-600/10 active:scale-95 flex items-center gap-2"
@@ -3219,7 +3240,7 @@ export const Invoices = () => {
               onClick={() => {
                 if (finalizeInvoice) {
                   finalizeInvoiceMutation.mutate({
-                    id_uuid: finalizeInvoice.id_uuid,
+                    id_uuid: finalizeInvoice.id_uuid ?? '',
                     payment_date: finalizeDate,
                     payment_method: finalizeMethod,
                     payment_amount: finalizeAmount

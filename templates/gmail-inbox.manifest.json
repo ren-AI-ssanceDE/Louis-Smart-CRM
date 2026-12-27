@@ -1,0 +1,8 @@
+{
+  "id": "gmail-inbox",
+  "name": "Gmail Posteingang",
+  "version": "1.0.0",
+  "description": "Zeigt die letzten E-Mails über die Gmail-MCP-Anbindung.",
+  "capabilities": ["mcp:Google Gmail (E-Mails):gmail_list_emails"],
+  "area": "page"
+}

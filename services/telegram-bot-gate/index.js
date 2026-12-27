@@ -10,6 +10,8 @@ process.on("unhandledRejection", (reason, promise) => {
 });
 
 const CRM_CONFIG_API = process.env.CRM_CONFIG_API || "http://app:3000/api/telegram/config";
+const CRM_CONFIG_TOKEN = (process.env.CRM_CONFIG_TOKEN || "").trim();
+let unauthorizedLogged = false;
 const MCP_SERVER_URL = process.env.MCP_SERVER_URL || "http://app:3000/api/mcp/sse";
 
 let currentBotToken = "";
@@ -34,10 +36,17 @@ async function pollConfigLoop() {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 seconds timeout
       
-      const response = await fetch(CRM_CONFIG_API, { signal: controller.signal });
+      const response = await fetch(CRM_CONFIG_API, {
+        signal: controller.signal,
+        headers: CRM_CONFIG_TOKEN ? { "x-gateway-token": CRM_CONFIG_TOKEN } : {},
+      });
       clearTimeout(timeoutId);
 
       if (response.ok) {
+        if (unauthorizedLogged) {
+          unauthorizedLogged = false;
+          console.log("[CONFIG] Zugriff wieder erlaubt.");
+        }
         const data = await response.json();
         
         const tokenChanged = data.bot_token !== currentBotToken;
@@ -62,7 +71,14 @@ async function pollConfigLoop() {
           }
         }
       } else {
-        if (response.status === 404) {
+        if (response.status === 401) {
+          if (!unauthorizedLogged) {
+            unauthorizedLogged = true;
+            console.error(
+              "[CONFIG] Zugriff abgewiesen (401): CRM_CONFIG_TOKEN fehlt oder passt nicht. Bot bleibt inaktiv, bis der Nachweis stimmt."
+            );
+          }
+        } else if (response.status === 404) {
           if (currentIsActive) {
             console.log("[CONFIG] Telegram bot profile turned OFF by CRM administrator.");
             stopPollingLoop();

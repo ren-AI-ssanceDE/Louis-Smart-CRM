@@ -2,14 +2,6 @@
 
 import { z } from "zod";
 import { ModelUsageMetadata } from "../lib/schemas.js";
-import { 
-  CreateCompanyObjectSchema, 
-  CreateContactObjectSchema, 
-  CreateInvoiceObjectSchema,
-  CreateOfferObjectSchema,
-  SendEmailObjectSchema,
-  DeleteEntityObjectSchema
-} from "../server/ai/tools/types.js";
 
 export interface UniversalGenerateParams {
   provider_type: 'gemini' | 'ollama' | 'openai' | 'anthropic';
@@ -128,19 +120,20 @@ export const ProposedChangesZodSchema = z.object({
     "offers",
     "kanban_board",
     "kanban_column",
-    "kanban_card"
+    "kanban_card",
+    "vault_skill",
+    "note"
   ]),
   action: z.enum(["CREATE", "UPDATE", "DELETE", "SEND", "MOVE"]),
   id_uuid: z.string().optional().nullable(),
-  proposed_state: z.union([
-    CreateCompanyObjectSchema.partial(),
-    CreateContactObjectSchema.partial(),
-    CreateInvoiceObjectSchema.partial(),
-    CreateOfferObjectSchema.partial(),
-    SendEmailObjectSchema.partial(),
-    DeleteEntityObjectSchema.partial(),
-    z.record(z.string(), z.unknown())
-  ]).nullable(),
+  // proposed_state bleibt bewusst ein offenes Objekt (Record): die frueheren
+  // Entity-Schemas (Company/Contact/Invoice/Offer/SendEmail/Delete) strippten
+  // unbekannte Felder. Da `CreateCompanyObjectSchema.partial()` kein Pflichtfeld
+  // besitzt, matchte es jedes Objekt zuerst und entfernte alle entity-spezifischen
+  // Felder (u. a. note_text, first_name/last_name, title, line_items, id/reason).
+  // Der Freigabe-Pfad (approveProposal) liest proposed_state ohnehin als Record;
+  // eine Shape-Pruefung findet erst dort bzw. im jeweiligen Tool statt.
+  proposed_state: z.record(z.string(), z.unknown()).nullable(),
   explanation_rational: z.string(),
 });
 

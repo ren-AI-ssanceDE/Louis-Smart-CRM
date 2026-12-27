@@ -9,6 +9,7 @@ import { workflowExecutor } from "../ai/workflowExecutor.js";
 import { ingestEmailToRag } from "../storage.js";
 import { EmailCompiler } from "../utils/emailCompiler.js";
 import { resolveAttachmentPhysicalPath } from "../ai/tools/messaging.js";
+import { assertSendableRecipient } from "../ai/recipientResolver.js";
 import { MailDraft, WorkflowInstance, CustomWorkflow, SmtpSettings } from "../../types.js";
 import { resolveMaxAttachmentBytes, resolveRejectUnauthorized, exceedsAttachmentLimit } from "../../lib/mailGuard.js";
 
@@ -93,7 +94,7 @@ export const mailDraftsRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       let draft: MailDraft | null = null;
 
       if (isUsingFallback) {
@@ -224,6 +225,8 @@ export const mailDraftsRouter = router({
             }
           }
 
+          assertSendableRecipient(draft.recipient);
+
           const compilation = EmailCompiler.compile(draft.body, {
             subject: draft.subject,
             senderName: smtp.sender_display_name || "Louis CRM",
@@ -250,7 +253,7 @@ export const mailDraftsRouter = router({
               subject: draft.subject,
               body: draft.body,
               attachments: parsedAttachments,
-              workflowInstanceId: draft.workflow_instance_id
+              workflowInstanceId: draft.workflow_instance_id ?? undefined
             });
           } catch (ragErr) {
             console.error("[approveMailDraft] Failed to ingest sent mail to RAG:", ragErr);
@@ -284,7 +287,7 @@ export const mailDraftsRouter = router({
             subject: draft.subject,
             body: draft.body,
             attachments: parsedAttachments,
-            workflowInstanceId: draft.workflow_instance_id
+            workflowInstanceId: draft.workflow_instance_id ?? undefined
           });
         } catch (ragErr) {
           console.error("[approveMailDraft - Simulation] Failed to ingest simulated mail to RAG:", ragErr);
@@ -311,7 +314,7 @@ export const mailDraftsRouter = router({
       if (draft.workflow_instance_id) {
         let instance: WorkflowInstance | null = null;
         if (isUsingFallback) {
-          instance = (fallbackStore.workflowInstances || []).find((i: WorkflowInstance) => i.id_uuid === draft.workflow_instance_id);
+          instance = (fallbackStore.workflowInstances || []).find((i: WorkflowInstance) => i.id_uuid === draft.workflow_instance_id) || null;
         } else {
           try {
             const res = await pool.query("SELECT * FROM sys_louis_ai_workflow_instances WHERE id_uuid = $1", [draft.workflow_instance_id]);
@@ -326,7 +329,7 @@ export const mailDraftsRouter = router({
         if (instance) {
           let workflow: CustomWorkflow | null = null;
           if (isUsingFallback) {
-            workflow = (fallbackStore.customWorkflows || []).find((w: CustomWorkflow) => w.id_uuid === instance.workflow_id);
+            workflow = (fallbackStore.customWorkflows || []).find((w: CustomWorkflow) => w.id_uuid === instance.workflow_id) || null;
           } else {
             try {
               const res = await pool.query("SELECT * FROM sys_louis_ai_custom_workflows WHERE id_uuid = $1", [instance.workflow_id]);
@@ -413,7 +416,7 @@ export const mailDraftsRouter = router({
       if (draft.workflow_instance_id) {
         let instance: WorkflowInstance | null = null;
         if (isUsingFallback) {
-          instance = (fallbackStore.workflowInstances || []).find((i: WorkflowInstance) => i.id_uuid === draft.workflow_instance_id);
+          instance = (fallbackStore.workflowInstances || []).find((i: WorkflowInstance) => i.id_uuid === draft.workflow_instance_id) || null;
         } else {
           try {
             const res = await pool.query("SELECT * FROM sys_louis_ai_workflow_instances WHERE id_uuid = $1", [draft.workflow_instance_id]);

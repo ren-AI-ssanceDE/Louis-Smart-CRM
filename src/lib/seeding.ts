@@ -8,11 +8,11 @@ export async function runSeeding(pool: Pool, tenantId: string = '1') {
 
   try {
     // 1. My Company
-    const myCompanyCheck = await pool.query("SELECT COUNT(*) FROM core_registry_my_company WHERE tenant_id = $1", [tenantId]);
+    const myCompanyCheck = await pool.query("SELECT COUNT(*) FROM core_registry_my_company_table WHERE tenant_id = $1", [tenantId]);
     if (parseInt(myCompanyCheck.rows[0].count) === 0) {
       console.log(`[Seeding] Inserting "My Company" for tenant: ${tenantId}`);
       await pool.query(`
-        INSERT INTO core_registry_my_company (
+        INSERT INTO core_registry_my_company_table (
           id_uuid, tenant_id, full_legal_name, tax_vat_id, responsible_person, 
           first_name, last_name, street, house_number, postal_code, city, country_code, 
           email_address, website, phone_number, iban, bic_swift, bank_name, leitweg_id, 

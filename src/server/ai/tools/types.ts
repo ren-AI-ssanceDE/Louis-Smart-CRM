@@ -165,7 +165,7 @@ export const CreateInvoiceItemZodSchema = z.preprocess((val) => {
   unit_price: z.coerce.number().nonnegative("Einzelpreis darf nicht negativ sein.").default(0),
   vat_rate: z.coerce.number().nonnegative("MwSt.-Satz darf nicht negativ sein.").optional().default(19),
   total_net: z.coerce.number().nonnegative().optional(),
-  unit_code: z.string().optional().default("PCE")
+  unit_code: z.string().optional().default("H87")
 }));
 
 export const CreateInvoiceObjectSchema = z.object({
@@ -458,7 +458,7 @@ export const CreateOfferItemZodSchema = z.preprocess((val) => {
   position: z.coerce.number().int().nonnegative().optional().default(0),
   description: z.string().optional().default(""),
   quantity: z.coerce.number().positive("Menge muss größer als 0 sein.").default(1),
-  unit_code: z.string().optional().default("PCE"),
+  unit_code: z.string().optional().default("H87"),
   unit_price: z.coerce.number().nonnegative("Einzelpreis darf nicht negativ sein.").default(0),
   vat_rate: z.coerce.number().nonnegative("MwSt.-Satz darf nicht negativ sein.").optional().default(19),
   is_text_position: z.boolean().optional().default(false)

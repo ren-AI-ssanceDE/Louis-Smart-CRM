@@ -103,7 +103,7 @@ export const contactsRouter = router({
         fallbackStore.contacts.unshift(newContact);
         saveFallbackStore();
         getEntityStoragePath("contacts", id, fullLegalName, ctx.tenantId);
-        workflowEventBus.emitEvent(ctx.tenantId, 'contact.created', { id_uuid: id, full_legal_name: fullLegalName, ...input });
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.created', { id_uuid: id, full_legal_name: fullLegalName, ...input });
         return { id_uuid: id };
       }
       await pool.query(`
@@ -128,7 +128,7 @@ export const contactsRouter = router({
       ]);
 
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'CREATE',
         entityType: 'CONTACT',
         entityId: id,
@@ -137,7 +137,7 @@ export const contactsRouter = router({
       });
 
       getEntityStoragePath("contacts", id, fullLegalName, ctx.tenantId);
-      workflowEventBus.emitEvent(ctx.tenantId, 'contact.created', { id_uuid: id, full_legal_name: fullLegalName, ...input });
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.created', { id_uuid: id, full_legal_name: fullLegalName, ...input });
       return { id_uuid: id };
     }),
 
@@ -227,7 +227,7 @@ export const contactsRouter = router({
         
         if (wasDraft) {
           const rowData = fallbackStore.contacts.find(c => c.id_uuid === id_uuid);
-          workflowEventBus.emitEvent(ctx.tenantId, 'contact.created', {
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.created', {
             ...(rowData || {}),
             id_uuid,
             full_legal_name: fullLegalName,
@@ -235,7 +235,7 @@ export const contactsRouter = router({
             labels: data.labels || []
           });
         } else {
-          workflowEventBus.emitEvent(ctx.tenantId, 'contact.updated', updatedDataPayload);
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.updated', updatedDataPayload);
         }
         return { success: true, updated_at_utc: fallbackTime };
       }
@@ -280,7 +280,7 @@ export const contactsRouter = router({
         }
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'UPDATE',
           entityType: 'CONTACT',
           entityId: id_uuid,
@@ -288,7 +288,7 @@ export const contactsRouter = router({
           actorIdentity: ctx.session?.user?.email || 'unknown'
         });
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'contact.created', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.created', {
           ...(rowData || {}),
           id_uuid,
           full_legal_name: fullLegalName,
@@ -297,7 +297,7 @@ export const contactsRouter = router({
         });
       } else {
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'UPDATE',
           entityType: 'CONTACT',
           entityId: id_uuid,
@@ -305,7 +305,7 @@ export const contactsRouter = router({
           actorIdentity: ctx.session?.user?.email || 'unknown'
         });
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'contact.updated', updatedDataPayload);
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.updated', updatedDataPayload);
       }
 
       return { success: true, updated_at_utc: newUpdatedAt };
@@ -422,7 +422,7 @@ export const contactsRouter = router({
         }
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'CREATE',
           entityType: 'CONTACT',
           entityId: id,
@@ -443,14 +443,14 @@ export const contactsRouter = router({
         fallbackStore.contacts = fallbackStore.contacts.filter(c => c.id_uuid !== input.id_uuid);
         saveFallbackStore();
  // 4A T2: sauberes Delete-Event statt updated mit deleted-Flag
-        workflowEventBus.emitEvent(ctx.tenantId, 'contact.deleted', { id_uuid: input.id_uuid });
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.deleted', { id_uuid: input.id_uuid });
         return { success: true };
       }
       await pool.query("UPDATE fiscal_billing_invoices SET associated_contact_id = NULL WHERE associated_contact_id = $1 AND (tenant_id = $2 OR tenant_id = '1')", [input.id_uuid, ctx.tenantId]);
       await pool.query("UPDATE sys_louis_ai_knowledge_metadata SET associated_contact_id = NULL WHERE associated_contact_id = $1 AND (tenant_id = $2 OR tenant_id = '1')", [input.id_uuid, ctx.tenantId]);
       await pool.query("DELETE FROM core_registry_contacts WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1')", [input.id_uuid, ctx.tenantId]);
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'DELETE',
         entityType: 'CONTACT',
         entityId: input.id_uuid,
@@ -458,7 +458,7 @@ export const contactsRouter = router({
         actorIdentity: ctx.session?.user?.email || 'unknown'
       });
  // 4A T2: sauberes Delete-Event statt updated mit deleted-Flag
-      workflowEventBus.emitEvent(ctx.tenantId, 'contact.deleted', { id_uuid: input.id_uuid });
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.deleted', { id_uuid: input.id_uuid });
       return { success: true };
     }),
 
@@ -476,7 +476,7 @@ export const contactsRouter = router({
           };
           saveFallbackStore();
           // Emit contact.created event to start automatic workflows
-          workflowEventBus.emitEvent(ctx.tenantId, 'contact.created', fallbackStore.contacts[idx]);
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.created', fallbackStore.contacts[idx]);
         }
         return { success: true };
       }
@@ -491,7 +491,7 @@ export const contactsRouter = router({
       `, [input.id_uuid, ctx.tenantId]);
       
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'UPDATE',
         entityType: 'CONTACT',
         entityId: input.id_uuid,
@@ -515,7 +515,7 @@ export const contactsRouter = router({
           labels
         };
         // Emit contact.created event to start automatic workflows
-        workflowEventBus.emitEvent(ctx.tenantId, 'contact.created', contactPayload);
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'contact.created', contactPayload);
       }
 
       return { success: true };

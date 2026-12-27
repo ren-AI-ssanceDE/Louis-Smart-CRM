@@ -357,6 +357,8 @@ export const LouisAiConfigSchema = z.object({
   // C.4 (Plan 2026-08-19, Regel 12): MCP-Genehmigungs-Timeout (s) + stdio-Session-Limit
   mcp_approval_timeout_s: z.number().int().min(5).max(3600).nullable().optional(),
   mcp_stdio_max_sessions: z.number().int().min(1).max(50).nullable().optional(),
+  // Grenze fuer den Speicher eines UI-Plugins in Bytes (NULL = unbegrenzt).
+  ui_plugin_storage_limit_bytes: z.number().int().positive().nullable().optional(),
   react_keep_last_results: z.number().int().min(1).max(10).nullable().optional(),
   react_compaction_from_iteration: z.number().int().min(2).max(20).nullable().optional(),
   early_exit_after_tools: z.number().int().min(1).max(20).nullable().optional(),
@@ -632,7 +634,7 @@ export const OfferLineItemSchema = z.object({
   position: z.number().int().nonnegative(),
   description: z.string().default(""),
   quantity: z.number().nonnegative(),
-  unit_code: z.string().default("PCE"),
+  unit_code: z.string().default("H87"),
   unit_price: z.number().nonnegative(),
   vat_rate: z.number().nonnegative().default(19),
   total_net: z.number().nonnegative(),
@@ -905,6 +907,10 @@ export const KanbanColumnSchema = z.object({
 });
 
 export const KanbanColumnFullSchema = KanbanColumnSchema.extend({
+  id_uuid: z.string(),
+  tenant_id: z.string(),
+  position: z.number().int().nonnegative(),
+  color_accent: z.string().nullable(),
   created_at_utc: z.string().or(z.date()),
   updated_at_utc: z.string().or(z.date()),
 });
@@ -950,6 +956,12 @@ export const KanbanCardSchema = z.object({
 });
 
 export const KanbanCardFullSchema = KanbanCardSchema.extend({
+  id_uuid: z.string(),
+  tenant_id: z.string(),
+  status: KanbanCardStatusPreprocess.nullable(),
+  priority: z.enum(['low', 'medium', 'high', 'urgent']).nullable(),
+  position: z.number().int().nonnegative(),
+  labels: z.array(z.string()).nullable(),
   created_at_utc: z.string().or(z.date()),
   updated_at_utc: z.string().or(z.date()),
 });
@@ -1277,7 +1289,7 @@ export type McpTransportType = z.infer<typeof McpTransportTypeEnum>;
 export const McpAuthTypeEnum = z.enum(['none', 'bearer', 'api_key', 'basic', 'oauth2', 'bearer_token', 'custom']);
 export type McpAuthType = z.infer<typeof McpAuthTypeEnum>;
 
-export const McpHealthStatusEnum = z.enum(['unknown', 'healthy', 'degraded', 'error', 'offline']);
+export const McpHealthStatusEnum = z.enum(['unknown', 'healthy', 'degraded', 'error', 'offline', 'reconnect_required']);
 export type McpHealthStatus = z.infer<typeof McpHealthStatusEnum>;
 
 export const McpExternalServerSchema = z.object({
@@ -1311,7 +1323,28 @@ export const McpExternalServerSchema = z.object({
   tools_include_json: z.array(z.string()).optional().nullable(),
   tools_exclude_json: z.array(z.string()).optional().nullable(),
   idle_timeout_s: z.number().int().positive().optional().nullable(),
-  max_lifetime_s: z.number().int().positive().optional().nullable()
+  max_lifetime_s: z.number().int().positive().optional().nullable(),
+  max_calls_s: z.number().int().positive().optional().nullable(),
+  // Generischer OAuth-Client + datengetriebene Provisionierung (additiv, optional/nullable)
+  oauth_discovery_enabled: z.boolean().optional().nullable(),
+  oauth_issuer: z.string().optional().nullable(),
+  oauth_authorization_endpoint: z.string().optional().nullable(),
+  oauth_token_endpoint: z.string().optional().nullable(),
+  oauth_resource: z.string().optional().nullable(),
+  oauth_scopes: z.array(z.string()).optional().nullable(),
+  oauth_client_id: z.string().optional().nullable(),
+  oauth_client_secret_encrypted: z.string().optional().nullable(),
+  oauth_client_auth_method: z.string().optional().nullable(),
+  oauth_client_id_metadata_url: z.string().optional().nullable(),
+  oauth_use_pkce: z.boolean().optional().nullable(),
+  oauth_authorization_extra_params: z.record(z.string(), z.string()).optional().nullable(),
+  token_env_map: z.record(z.string(), z.string()).optional().nullable(),
+  credential_files: z.array(z.record(z.string(), z.unknown())).optional().nullable(),
+  home_mode: z.string().optional().nullable(),
+  working_dir: z.string().optional().nullable(),
+  mcp_protocol_version: z.string().optional().nullable(),
+  stdio_env: z.record(z.string(), z.string()).optional().nullable(),
+  refresh_skew_s: z.number().int().optional().nullable()
 });
 
 export const McpExternalServerInputSchema = McpExternalServerSchema.omit({
@@ -1397,6 +1430,38 @@ export const McpToolMappingSchema = z.object({
   created_at: z.string().or(z.date()).optional(),
 });
 
+// UI-Plugin-SDK — Registry-Eintrag (Metadaten + Aktivierungszustand).
+// Der Plugin-Code selbst liegt im Plugin-Verzeichnis (Volume-Mount), nicht in der DB.
+export const UiPluginSchema = z.object({
+  id_uuid: z.string().uuid().optional(),
+  tenant_id: z.string().default('1'),
+  plugin_id: z.string().min(1).max(80),
+  name: z.string().min(1).max(120),
+  version: z.string().min(1).max(30),
+  description: z.string().nullable().optional(),
+  capabilities: z.array(z.string()).default([]),
+  areas: z.array(z.enum(['page', 'dashboardCard', 'adminTab'])).default([]),
+  file_name: z.string().min(1).max(255),
+  source_path: z.string().nullable().optional(),
+  is_enabled: z.boolean().default(false),
+  consent_granted: z.boolean().default(false),
+  storage: z.record(z.string(), z.unknown()).default({}),
+  installed_by_identity: z.string().nullable().optional(),
+  installed_at_utc: z.string().or(z.date()).optional(),
+  updated_at_utc: z.string().or(z.date()).optional(),
+  // letzter Laufzeitfehler, nur fuer den Administrator sichtbar.
+  last_error_at_utc: z.string().nullable().optional(),
+  last_error_message: z.string().nullable().optional()
+});
+
+// Meldung der Plugin-Runtime. Der Stack bleibt beim Client, das Feld ist
+// grosszuegig begrenzt; gekuerzt wird serverseitig auf 500 Zeichen.
+export const PluginErrorReportSchema = z.object({
+  plugin_id: z.string().min(1).max(80),
+  phase: z.enum(['load', 'render']),
+  message: z.string().max(4000).default('')
+});
+
 export const McpToolExecutionInputSchema = z.object({
   tool_id_uuid: z.string().uuid().optional(),
   normalized_tool_name: z.string().optional(),
@@ -1421,54 +1486,18 @@ export type McpExternalServerInput = z.infer<typeof McpExternalServerInputSchema
 export type McpExternalServer = z.infer<typeof McpExternalServerFullSchema>;
 export type McpDiscoveredTool = z.infer<typeof McpDiscoveredToolFullSchema>;
 export type McpToolMapping = z.infer<typeof McpToolMappingSchema>;
+export type UiPlugin = z.infer<typeof UiPluginSchema>;
+
+// Ausgabe der Plugin-Liste OHNE den Plugin-Speicher.
+// Der Speicher ist Inhalt, nicht Metadaten; gelesen wird er ausschliesslich ueber
+// getPluginStorage, und dieser Weg ist an Aktivierung und Freigabe gebunden.
+export const UiPluginListItemSchema = UiPluginSchema.omit({ storage: true });
+export type UiPluginListItem = z.infer<typeof UiPluginListItemSchema>;
 export type McpToolExecutionInput = z.infer<typeof McpToolExecutionInputSchema>;
 export type McpToolExecutionResult = z.infer<typeof McpToolExecutionResultSchema>;
 export type McpDomainQueryInput = z.infer<typeof McpDomainQueryInputSchema>;
 
-export const mcpPresetCategorySchema = z.enum([
-  'google',
-  'developer',
-  'productivity',
-  'database',
-  'search',
-  'communication',
-  'knowledge'
-]);
-
 export const mcpAuthTypeSchema = z.enum(['none', 'api_key', 'oauth2', 'bearer_token']);
-
-export const mcpPresetFieldSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  type: z.enum(['string', 'password', 'select', 'boolean']),
-  required: z.boolean(),
-  description: z.string().optional(),
-  placeholder: z.string().optional(),
-  options: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
-  defaultValue: z.string().optional()
-});
-
-export const mcpPresetDefinitionSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  description: z.string(),
-  icon: z.string(),
-  category: mcpPresetCategorySchema,
-  transportType: z.enum(['stdio', 'sse', 'streamable_http', 'http']),
-  command: z.string().optional(),
-  args: z.array(z.string()).optional(),
-  url: z.string().optional(),
-  authType: z.enum(['none', 'basic', 'bearer', 'api_key', 'oauth2']),
-  oauthProvider: z.enum(['google', 'github', 'slack']).optional(),
-  requiredScopes: z.array(z.string()).optional(),
-  fields: z.array(mcpPresetFieldSchema),
-  defaultToolMappings: z.array(z.object({
-    mcpToolName: z.string(),
-    louisToolName: z.string(),
-    description: z.string(),
-    enabled: z.boolean()
-  })).optional()
-});
 
 export const installMcpPresetInputSchema = z.object({
   presetId: z.string(),
@@ -1479,7 +1508,6 @@ export const installMcpPresetInputSchema = z.object({
 
 export const initiateMcpOAuthInputSchema = z.object({
   serverId: z.string(),
-  provider: z.enum(['google', 'github', 'slack']),
   redirectUri: z.string().url()
 });
 

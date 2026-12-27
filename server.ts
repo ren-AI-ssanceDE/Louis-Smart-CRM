@@ -9,6 +9,11 @@ import * as dotenv from "dotenv";
 
 import { initDatabase, seedDatabase, isUsingFallback, pool, fallbackStore, saveFallbackStore } from "./src/server/db.js";
 import { authMiddleware, authConfig, initAuthSecret } from "./src/server/auth.js";
+import {
+  GATEWAY_TOKEN_HEADER,
+  isGatewayRequestAuthorized,
+  isGatewayTokenConfigured,
+} from "./src/server/gateAuth.js";
 import { getSession } from "@auth/express";
 import { appRouter } from "./src/server/router.js";
 import { voiceRouter } from "./src/server/routers/voice.js";
@@ -19,10 +24,11 @@ import { initWorkflowEngine } from "./src/server/ai/workflowEngine.js";
 import { workflowEventBus } from "./src/server/ai/workflowEventBus.js";
 import { executeCreateDraftInvoice, executeCreateDraftCompany, executeCreateDraftContact, executeCrmDataAnalyst } from "./src/server/ai/tools/crm.js";
 import { runLouisAiFlow, executePassiveShortTermCompression, ConversationMessage } from "./src/server/ai/orchestrator.js";
-import { ChatMessage } from "./src/types.js";
+import { ChatMessage, Session, IdentityRole } from "./src/types.js";
 import { mcpAuthMiddleware, McpAuthenticatedRequest, validateMcpApiKey, McpContext } from "./src/server/mcp/auth.js";
 import { handleMcpRequest } from "./src/server/mcp/mcpServer.js";
 import { saveMcpOAuthToken, handleMcpOAuthCallback } from "./src/server/mcp/oauthHandler.js";
+import { verifyOAuthState } from "./src/server/mcp/oauthDiscovery.js";
 import { McpClientEngine } from "./src/server/mcp/mcpClientEngine.js";
 import crypto from "crypto";
 
@@ -438,17 +444,18 @@ ${foundNote.content}
       if (isUsingFallback) {
         const found = fallbackStore.invoices.find(i => i.id_uuid === invoiceId);
         if (found) {
-          invoice = { ...found };
-          if (invoice.associated_company_id) {
-            const co = fallbackStore.companies.find(c => c.id_uuid === invoice.associated_company_id);
-            invoice.entityType = "companies";
-            invoice.entityId = co?.id_uuid;
-            invoice.entityName = co?.full_legal_name;
-          } else if (invoice.associated_contact_id) {
-            const ct = fallbackStore.contacts.find(c => c.id_uuid === invoice.associated_contact_id);
-            invoice.entityType = "contacts";
-            invoice.entityId = ct?.id_uuid;
-            invoice.entityName = ct?.full_legal_name;
+          const inv = { ...found };
+          invoice = inv;
+          if (inv.associated_company_id) {
+            const co = fallbackStore.companies.find(c => c.id_uuid === inv.associated_company_id);
+            invoice!.entityType = "companies";
+            invoice!.entityId = co?.id_uuid;
+            invoice!.entityName = co?.full_legal_name;
+          } else if (inv.associated_contact_id) {
+            const ct = fallbackStore.contacts.find(c => c.id_uuid === inv.associated_contact_id);
+            invoice!.entityType = "contacts";
+            invoice!.entityId = ct?.id_uuid;
+            invoice!.entityName = ct?.full_legal_name;
           }
         }
       } else {
@@ -538,17 +545,18 @@ ${foundNote.content}
       if (isUsingFallback) {
         const found = fallbackStore.invoices.find(i => i.id_uuid === invoiceId);
         if (found) {
-          invoice = { ...found };
-          if (invoice.associated_company_id) {
-            const co = fallbackStore.companies.find(c => c.id_uuid === invoice.associated_company_id);
-            invoice.entityType = "companies";
-            invoice.entityId = co?.id_uuid;
-            invoice.entityName = co?.full_legal_name;
-          } else if (invoice.associated_contact_id) {
-            const ct = fallbackStore.contacts.find(c => c.id_uuid === invoice.associated_contact_id);
-            invoice.entityType = "contacts";
-            invoice.entityId = ct?.id_uuid;
-            invoice.entityName = ct?.full_legal_name;
+          const inv = { ...found };
+          invoice = inv;
+          if (inv.associated_company_id) {
+            const co = fallbackStore.companies.find(c => c.id_uuid === inv.associated_company_id);
+            invoice!.entityType = "companies";
+            invoice!.entityId = co?.id_uuid;
+            invoice!.entityName = co?.full_legal_name;
+          } else if (inv.associated_contact_id) {
+            const ct = fallbackStore.contacts.find(c => c.id_uuid === inv.associated_contact_id);
+            invoice!.entityType = "contacts";
+            invoice!.entityId = ct?.id_uuid;
+            invoice!.entityName = ct?.full_legal_name;
           }
         }
       } else {
@@ -615,14 +623,26 @@ ${foundNote.content}
       router: appRouter,
       createContext: async ({ req } : { req: express.Request }) => {
         const sessionRes = await getSession(req, authConfig);
-        let session = null;
+        let session: Session | null = null;
         if (sessionRes && sessionRes.user) {
+          const u = sessionRes.user as {
+            id: string;
+            name?: string | null;
+            email?: string | null;
+            image?: string | null;
+            role?: IdentityRole;
+            tenant_id?: string;
+          };
           session = {
-            ...sessionRes,
+            expires: sessionRes.expires,
             user: {
-              ...sessionRes.user,
-              id: sessionRes.user.id || "1",
-            }
+              id: u.id || "1",
+              name: u.name,
+              email: u.email,
+              image: u.image,
+              role: u.role ?? "staff",
+              tenant_id: u.tenant_id ?? "1",
+            },
           };
         } else if (isUsingFallback) {
           const cookieHeader = req.headers.cookie;
@@ -658,6 +678,13 @@ ${foundNote.content}
   );
 
   app.get("/api/telegram/config", async (req, res) => {
+    // Der Endpunkt liefert den Bot-Token: nur der eigene Gate-Container darf ihn abrufen.
+    if (!isGatewayRequestAuthorized(req.headers[GATEWAY_TOKEN_HEADER])) {
+      console.warn(
+        "[Telegram-Gate] Abruf der Konfiguration ohne gültigen Nachweis abgewiesen — CRM_CONFIG_TOKEN prüfen."
+      );
+      return res.status(401).json({ error: "Unauthorized." });
+    }
     try {
       const tenantId = (req.query.tenantId as string) || "1";
       if (isUsingFallback) {
@@ -701,42 +728,30 @@ ${foundNote.content}
 
   // --- Model Context Protocol (MCP) Server Integration ---
   app.get("/api/mcp/oauth/callback", async (req, res) => {
-    try {
-      const { code, state, error } = req.query;
-      if (error) {
-        return res.status(400).send(`<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:2rem;"><h2>OAuth Autorisations-Fehler</h2><p>${error}</p></body></html>`);
-      }
-      if (!code || !state) {
-        return res.status(400).send("<html><body style=\"font-family:sans-serif;background:#0f172a;color:#fff;padding:2rem;\"><h2>OAuth Fehler</h2><p>Fehlender Code oder State Parameter.</p></body></html>");
-      }
+    const escapeHtml = (s: string): string =>
+      s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 
-      const redirectUri = `${req.protocol}://${req.get('host')}/api/mcp/oauth/callback`;
-      await handleMcpOAuthCallback(String(code), String(state), redirectUri);
-
-      try {
-        const stateObj = JSON.parse(Buffer.from(String(state), 'base64').toString('utf8'));
-        if (stateObj.serverId && stateObj.tenantId) {
-          McpClientEngine.discoverTools(stateObj.serverId, stateObj.tenantId).catch(() => {});
-        }
-      } catch (_) {}
-
-      res.send(`
-        <!DOCTYPE html>
+    const renderPage = (title: string, message: string, success: boolean): string => `<!DOCTYPE html>
         <html>
           <head>
-            <title>OAuth Autorisierung erfolgreich</title>
+            <title>${escapeHtml(title)}</title>
             <style>
               body { font-family: system-ui, sans-serif; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
               .card { background: #1e293b; padding: 2rem; border-radius: 1rem; border: 1px solid #334155; text-align: center; max-width: 400px; }
-              h2 { color: #10b981; margin-top: 0; }
+              h2 { color: ${success ? "#10b981" : "#ef4444"}; margin-top: 0; }
               p { color: #94a3b8; font-size: 14px; }
               a { display: inline-block; margin-top: 1rem; padding: 0.5rem 1rem; background: #f97316; color: #fff; text-decoration: none; border-radius: 0.5rem; font-weight: bold; }
             </style>
           </head>
           <body>
             <div class="card">
-              <h2>✓ Autorisierung Erfolgreich!</h2>
-              <p>Der MCP-Server wurde erfolgreich verknüpft.</p>
+              <h2>${escapeHtml(title)}</h2>
+              <p>${escapeHtml(message)}</p>
               <a href="/?tab=admin&subtab=mcp&oauth=success">Zurück zum CRM</a>
               <script>
                 setTimeout(() => {
@@ -750,11 +765,41 @@ ${foundNote.content}
               </script>
             </div>
           </body>
-        </html>
-      `);
+        </html>`;
+
+    try {
+      const { code, state, error } = req.query;
+      if (error) {
+        return res.status(400).send(renderPage("OAuth Autorisations-Fehler", String(error), false));
+      }
+      if (!code || !state) {
+        return res.status(400).send(renderPage("OAuth Fehler", "Fehlender Code oder State Parameter.", false));
+      }
+
+      const redirectUri = `${req.protocol}://${req.get("host")}/api/mcp/oauth/callback`;
+      await handleMcpOAuthCallback(String(code), String(state), redirectUri);
+
+      let toolsDiscovered = 0;
+      try {
+        const statePayload = verifyOAuthState(String(state));
+        if (statePayload.serverId && statePayload.tenantId) {
+          const tools = await McpClientEngine.discoverTools(statePayload.serverId, statePayload.tenantId);
+          toolsDiscovered = tools.length;
+        }
+      } catch (discoverErr) {
+        console.warn("[MCP OAuth] Tool-Discovery nach Callback fehlgeschlagen:", discoverErr);
+      }
+
+      const message =
+        toolsDiscovered > 0
+          ? `Der MCP-Server wurde erfolgreich verknüpft (${toolsDiscovered} Werkzeuge erkannt).`
+          : "Der MCP-Server wurde erfolgreich verknüpft.";
+      res.send(renderPage("Autorisierung erfolgreich", message, true));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).send(`<html><body style="font-family:sans-serif;background:#0f172a;color:#fff;padding:2rem;"><h2>OAuth Callback Fehler</h2><p>${msg}</p></body></html>`);
+      console.error("[MCP OAuth] Callback-Fehler:", err);
+      res.status(500).send(
+        renderPage("OAuth Callback Fehler", "Autorisierung fehlgeschlagen. Bitte versuchen Sie es erneut.", false)
+      );
     }
   });
 
@@ -834,6 +879,11 @@ ${foundNote.content}
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
+    if (!isGatewayTokenConfigured()) {
+      console.warn(
+        "[Telegram-Gate] Kein gemeinsamer Nachweis konfiguriert (CRM_CONFIG_TOKEN) — der Konfigurations-Endpunkt bleibt gesperrt, der Bot erhält keine Zugangsdaten."
+      );
+    }
     // Async background storage synchronization with RAG vectors
     console.log("[RAG Sync] Starting background data vaults synchronization...");
     syncVaultFilesToRag("1").then(() => {

@@ -49,6 +49,7 @@ import {
   McpExternalServer,
   McpDiscoveredTool,
   McpToolMapping,
+  UiPlugin,
   McpOAuthTokenRecord,
   McpApprovalRequestRecord,
   ChatProfileRecord,
@@ -56,6 +57,13 @@ import {
   GovernanceRule
 } from "../types.js";
 import * as dotenv from "dotenv";
+import {
+  decryptSecretResult,
+  isSecretColumn,
+  isStoredSecretEncrypted,
+  secretColumnsInResult,
+  transformSecretBranches,
+} from "./secretStore.js";
 
 dotenv.config();
 
@@ -69,10 +77,79 @@ export const pool = new Pool({
   database: process.env.PGDATABASE,
 });
 
+// Zentrale Secret-Schicht: Ergebniszeilen werden nach dem Ausgabespaltennamen entschlüsselt.
+// Bewusst nur Ergebniszeilen, nie Parameter — verschlüsselt wird an den Schreibpfaden.
+interface SecretLayerResult {
+  fields?: ReadonlyArray<{ name: string }> | null;
+  rows?: unknown;
+}
+
+const reportedSecretSignatures = new Set<string>();
+
+function countStoredSecretValues(result: SecretLayerResult): { encrypted: number; plain: number } {
+  let encrypted = 0;
+  let plain = 0;
+  const fields = result.fields ?? [];
+  const secretIndexes: number[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    if (isSecretColumn(fields[i].name)) secretIndexes.push(i);
+  }
+  const rows = Array.isArray(result.rows) ? (result.rows as unknown[]) : [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    for (const index of secretIndexes) {
+      const value: unknown = Array.isArray(row)
+        ? row[index]
+        : (row as Record<string, unknown>)[fields[index].name];
+      if (typeof value !== "string" || value.length === 0) continue;
+      if (isStoredSecretEncrypted(value)) encrypted++;
+      else plain++;
+    }
+  }
+  return { encrypted, plain };
+}
+
+function applySecretLayer(result: unknown): unknown {
+  if (!result || typeof result !== "object") return result;
+  const candidate = result as SecretLayerResult;
+  const columns = secretColumnsInResult(candidate);
+  if (columns.length === 0) return result;
+
+  // Protokoll: eine Zeile je Spaltenkombination, ohne Werte zu nennen.
+  const signature = columns.join(",");
+  if (!reportedSecretSignatures.has(signature)) {
+    reportedSecretSignatures.add(signature);
+    const { encrypted, plain } = countStoredSecretValues(candidate);
+    console.log(
+      `[Secret-Schicht] Ergebnis entschlüsselt (${encrypted} gespeichert verschlüsselt, ${plain} im Klartext): ${signature}`
+    );
+  }
+  return decryptSecretResult(candidate);
+}
+
+// pg-pool ruft client.query intern mit Callback auf: dort darf kein Promise-Zweig entstehen,
+// sonst bricht die Verbindung (Rueckgabe ist dann kein Promise). Deshalb beide Formen bedienen.
+function withSecretLayer(
+  args: unknown[],
+  invoke: (...invokeArgs: unknown[]) => unknown
+): unknown {
+  const lastArg = args[args.length - 1];
+  if (typeof lastArg === "function") {
+    const userCallback = lastArg as (err: unknown, result: unknown) => void;
+    const nextArgs = [...args];
+    nextArgs[nextArgs.length - 1] = (err: unknown, result: unknown) =>
+      userCallback(err, err ? result : applySecretLayer(result));
+    return invoke(...nextArgs);
+  }
+  const pending = invoke(...args);
+  if (!pending || typeof (pending as PromiseLike<unknown>).then !== "function") return pending;
+  return (pending as PromiseLike<unknown>).then(applySecretLayer);
+}
+
 // Patch the query methods to ensure that core_registry_my_company SELECT queries
 // without an ORDER BY are normalized to prioritize the active tenant ($1) over fallback ('1')
 const originalPoolQuery = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
-pool.query = function (this: unknown, ...args: unknown[]): Promise<unknown> {
+pool.query = function (this: unknown, ...args: unknown[]): unknown {
   let queryText = args[0];
   if (typeof queryText === "string") {
     const normalized = queryText.replace(/\s+/g, " ").trim();
@@ -103,7 +180,7 @@ pool.query = function (this: unknown, ...args: unknown[]): Promise<unknown> {
       }
     }
   }
-  return originalPoolQuery(...args);
+  return withSecretLayer(args, originalPoolQuery);
 } as unknown as typeof pool.query;
 
 function patchClient(client: unknown) {
@@ -112,7 +189,7 @@ function patchClient(client: unknown) {
     if (!clientObj._queryPatched) {
       clientObj._queryPatched = true;
       const originalClientQuery = (clientObj.query as (...args: unknown[]) => Promise<unknown>).bind(clientObj);
-      clientObj.query = function (this: unknown, ...cArgs: unknown[]): Promise<unknown> {
+      clientObj.query = function (this: unknown, ...cArgs: unknown[]): unknown {
         let queryText = cArgs[0];
         if (typeof queryText === "string") {
           const normalized = queryText.replace(/\s+/g, " ").trim();
@@ -143,7 +220,7 @@ function patchClient(client: unknown) {
             }
           }
         }
-        return originalClientQuery(...cArgs);
+        return withSecretLayer(cArgs, originalClientQuery);
       };
     }
   }
@@ -356,6 +433,8 @@ export interface DatabaseStore {
   mcp_external_servers?: McpExternalServer[];
   mcp_discovered_tools?: McpDiscoveredTool[];
   mcp_tool_mappings?: McpToolMapping[];
+  // UI-Plugin-SDK — Plugin-Registry (Metadaten + Aktivierungszustand)
+  uiPlugins?: UiPlugin[];
   mcpOauthTokens?: McpOAuthTokenRecord[];
   // C.4 (Plan 2026-08-19): Genehmigungs-Queue (Trust-Gate)
   mcpApprovalRequests?: McpApprovalRequestRecord[];
@@ -612,6 +691,21 @@ try {
 let isSavingFallback = false;
 let needsSaveFallback = false;
 
+// Der lokale JSON-Speicher hat keinen Query-Pfad. Deshalb werden die betroffenen Bereiche
+// an der Speichergrenze gewandelt: beim Schreiben verschlüsselt, im Speicher und beim Lesen klar.
+const FALLBACK_SECRET_BRANCHES = [
+  "smtpSettings",
+  "telegramConfig",
+  "louisAiConfig",
+  "sttConfig",
+  "webSearchConfig",
+  "mcp_external_servers",
+] as const;
+
+function transformFallbackSecrets(mode: "encrypt" | "decrypt"): void {
+  transformSecretBranches(fallbackStore as unknown as Record<string, unknown>, FALLBACK_SECRET_BRANCHES, mode);
+}
+
 export function saveFallbackStore() {
   if (!isUsingFallback) return;
   if (isSavingFallback) {
@@ -622,7 +716,15 @@ export function saveFallbackStore() {
   isSavingFallback = true;
   const tempPath = FALLBACK_FILE_PATH + ".tmp";
 
-  fs.promises.writeFile(tempPath, JSON.stringify(fallbackStore, null, 2), "utf8")
+  let serialized: string;
+  transformFallbackSecrets("encrypt");
+  try {
+    serialized = JSON.stringify(fallbackStore, null, 2);
+  } finally {
+    transformFallbackSecrets("decrypt");
+  }
+
+  fs.promises.writeFile(tempPath, serialized, "utf8")
     .then(() => fs.promises.rename(tempPath, FALLBACK_FILE_PATH))
     .catch((err) => {
       console.warn("Failed to save local fallback DB asynchronously:", err);
@@ -730,6 +832,7 @@ export function loadFallbackStore() {
       if (!fallbackStore.mcp_external_servers) fallbackStore.mcp_external_servers = [];
       if (!fallbackStore.mcp_discovered_tools) fallbackStore.mcp_discovered_tools = [];
       if (!fallbackStore.mcp_tool_mappings) fallbackStore.mcp_tool_mappings = [];
+      if (!fallbackStore.uiPlugins) fallbackStore.uiPlugins = [];
       if (!fallbackStore.mcpOauthTokens) fallbackStore.mcpOauthTokens = [];
       if (!fallbackStore.aiChatLogs) fallbackStore.aiChatLogs = [];
       if (!fallbackStore.authAccessIdentities) fallbackStore.authAccessIdentities = [];
@@ -799,6 +902,7 @@ export function loadFallbackStore() {
         }
       }
 
+      transformFallbackSecrets("decrypt");
       saveFallbackStore();
     } else {
       saveFallbackStore();
@@ -1867,6 +1971,12 @@ export async function initDatabase() {
       -- C.4 (Regel 12): Timeout für offene Freigabe-Anfragen (Default 120 s, NULL = 120)
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_approval_timeout_s INTEGER;
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_stdio_max_sessions INTEGER;
+      -- Generischer OAuth-Client: globale MCP-Vorgaben (NULL = dokumentierter Default)
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_protocol_version TEXT;
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_stdio_env_base JSONB;
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_oauth_refresh_skew_s INTEGER;
+      -- Grenze fuer den Plugin-Speicher in Bytes (NULL = unbegrenzt).
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS ui_plugin_storage_limit_bytes INTEGER;
 
       -- C.7 (Plan 2026-08-19): Chatprofile — benannte Tool-Sets pro Chat
       CREATE TABLE IF NOT EXISTS sys_mcp_chat_profiles (
@@ -2231,6 +2341,33 @@ export async function initDatabase() {
       CREATE UNIQUE INDEX IF NOT EXISTS uq_mcp_tools_tenant_server_orig ON sys_mcp_discovered_tools(tenant_id, server_id_uuid, original_tool_name);
       CREATE UNIQUE INDEX IF NOT EXISTS uq_mcp_oauth_tenant_server ON mcp_oauth_tokens(tenant_id, server_id);
 
+      -- UI-Plugin-SDK — Plugin-Registry (Metadaten + Aktivierungszustand).
+      -- Der Plugin-Code selbst liegt im Plugin-Verzeichnis (Volume-Mount), NICHT in der DB.
+      CREATE TABLE IF NOT EXISTS sys_ui_plugins (
+        id_uuid UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id TEXT NOT NULL DEFAULT '1',
+        plugin_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL DEFAULT '1.0.0',
+        description TEXT,
+        capabilities JSONB DEFAULT '[]'::jsonb,
+        areas JSONB DEFAULT '[]'::jsonb,
+        file_name TEXT NOT NULL,
+        source_path TEXT,
+        is_enabled BOOLEAN DEFAULT FALSE,
+        consent_granted BOOLEAN DEFAULT FALSE,
+        storage JSONB DEFAULT '{}'::jsonb,
+        installed_by_identity TEXT,
+        installed_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        updated_at_utc TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_ui_plugins_tenant ON sys_ui_plugins(tenant_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_ui_plugins_tenant_plugin ON sys_ui_plugins(tenant_id, plugin_id);
+      ALTER TABLE sys_ui_plugins ADD COLUMN IF NOT EXISTS storage JSONB DEFAULT '{}'::jsonb;
+      -- Fehlerkanal der Plugin-Runtime. Nur der letzte Fehler, additiv.
+      ALTER TABLE sys_ui_plugins ADD COLUMN IF NOT EXISTS last_error_at_utc TIMESTAMP WITH TIME ZONE;
+      ALTER TABLE sys_ui_plugins ADD COLUMN IF NOT EXISTS last_error_message TEXT;
+
       -- C.3 (Plan 2026-08-19, PR-6 2026-08-20): MCP-Client-Konfigurationsfelder
       -- (additiv, Defaults = bisheriges Verhalten). NACH den CREATE TABLEs —
       -- bei frischer DB existieren die Tabellen sonst noch nicht (ALTER-vor-
@@ -2248,7 +2385,30 @@ export async function initDatabase() {
       ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS tools_exclude_json JSONB;
       ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS idle_timeout_s INTEGER;
       ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS max_lifetime_s INTEGER;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS max_calls_s INTEGER;
       ALTER TABLE sys_mcp_discovered_tools ADD COLUMN IF NOT EXISTS readonly_hint BOOLEAN;
+
+      -- Generischer OAuth-Client (Discovery, PKCE, Token-Refresh) und
+      -- datengetriebene Provisionierung: additive Felder, Defaults = bisheriges Verhalten.
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_discovery_enabled BOOLEAN;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_issuer TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_authorization_endpoint TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_token_endpoint TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_resource TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_scopes JSONB;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_client_id TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_client_secret_encrypted TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_client_auth_method TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_client_id_metadata_url TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_use_pkce BOOLEAN;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS oauth_authorization_extra_params JSONB;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS token_env_map JSONB;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS credential_files JSONB;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS home_mode TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS working_dir TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS mcp_protocol_version TEXT;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS stdio_env JSONB;
+      ALTER TABLE sys_mcp_external_servers ADD COLUMN IF NOT EXISTS refresh_skew_s INTEGER;
     `);
     console.log("PostgreSQL schema initialized with pgvector and audit logs.");
 
@@ -2266,21 +2426,45 @@ export async function initDatabase() {
             ) sub WHERE sub.rn > 1
           );
 
-          -- Deduplicate sys_mcp_discovered_tools
+          -- Deduplicate sys_mcp_discovered_tools — Eindeutigkeit gilt fuer den NORMALISIERTEN Namen,
+          -- weil ausschliesslich ueber ihn aufgeloest wird. Verschiedene Schreibweisen des rohen
+          -- Namens (z. B. list_calendars / list-calendars) sind dasselbe Werkzeug.
           DELETE FROM sys_mcp_discovered_tools t1
           WHERE t1.id_uuid IN (
             SELECT id_uuid FROM (
-              SELECT id_uuid, ROW_NUMBER() OVER (PARTITION BY tenant_id, server_id_uuid, original_tool_name ORDER BY last_discovered_at DESC) as rn
+              SELECT id_uuid, ROW_NUMBER() OVER (
+                PARTITION BY tenant_id, server_id_uuid, normalized_tool_name
+                ORDER BY last_discovered_at DESC NULLS LAST, id_uuid
+              ) as rn
               FROM sys_mcp_discovered_tools
             ) sub WHERE sub.rn > 1
           );
         END $$;
 
         CREATE UNIQUE INDEX IF NOT EXISTS uq_mcp_oauth_tenant_server ON mcp_oauth_tokens(tenant_id, server_id);
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_mcp_tools_tenant_server_orig ON sys_mcp_discovered_tools(tenant_id, server_id_uuid, original_tool_name);
+        DROP INDEX IF EXISTS uq_mcp_tools_tenant_server_orig;
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_mcp_tools_tenant_server_norm ON sys_mcp_discovered_tools(tenant_id, server_id_uuid, normalized_tool_name);
       `);
     } catch (err) {
       console.warn("MCP unique index self-healing notice:", err);
+    }
+
+    // Self-healing: mcp_oauth_tokens.provider verbreitern (Issuer-Host kann länger als 32 Zeichen sein).
+    try {
+      await pool.query(`
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name='mcp_oauth_tokens' AND column_name='provider'
+              AND character_maximum_length IS NOT NULL AND character_maximum_length < 64
+          ) THEN
+            ALTER TABLE mcp_oauth_tokens ALTER COLUMN provider TYPE varchar(64);
+          END IF;
+        END $$;
+      `);
+    } catch (err) {
+      console.warn("MCP provider column widening notice:", err);
     }
 
     // Self-healing migration to rename status to offer_status in core_registry_offers if it exists

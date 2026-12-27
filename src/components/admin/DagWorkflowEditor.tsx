@@ -198,7 +198,7 @@ export function DagWorkflowEditor({
     const option = getToolOption(normalizedTool);
     setNodes((nds) => nds.map((n) => {
       if (n.id !== selectedId) return n;
-      const node = (n.data as DagNodeData).node;
+      const node = (n.data as unknown as DagNodeData).node;
       const updated: IWorkflowNode = {
         ...(node || createEmptyNode("ACTION", { x: 0, y: 0 })),
         tool_identifier: normalizedTool,
@@ -210,7 +210,7 @@ export function DagWorkflowEditor({
           ...n.data,
           label: updated.name,
           node: updated,
-          nodeType: (n.data as DagNodeData).nodeType || "dagAction"
+          nodeType: (n.data as unknown as DagNodeData).nodeType || "dagAction"
         }
       };
     }));
@@ -219,7 +219,7 @@ export function DagWorkflowEditor({
   const updateSelectedInstruction = useCallback((instruction: string) => {
     setNodes((nds) => nds.map((n) => {
       if (n.id !== selectedId) return n;
-      const node = (n.data as DagNodeData).node;
+      const node = (n.data as unknown as DagNodeData).node;
       return {
         ...n,
         data: {

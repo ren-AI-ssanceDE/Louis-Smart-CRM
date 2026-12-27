@@ -7,7 +7,7 @@ import { McpContext } from "./auth.js";
 import { z } from "zod";
 import { CompanySchema, ContactSchema, InvoiceSchema, OfferInputSchema, CompanyFullSchema, InvoiceFullSchema } from "../../lib/schemas.js";
 import { normalizeInvoiceStatus, normalizeOfferStatus } from "../../lib/documentStatus.js";
-import { Company, Contact, Invoice, Offer } from "../../types.js";
+import { Company, Contact, Invoice, InvoiceWithRecipient, Offer } from "../../types.js";
 import {
   CreateCompanyArgsZodSchema,
   CreateContactArgsZodSchema,
@@ -948,6 +948,25 @@ function checkMcpToolScope(name: string, ctx: McpContext): void {
 // -----------------------------------------------------------------------------
 // Tool Execution Router
 // -----------------------------------------------------------------------------
+const INVOICE_DATE_KEYS = ["issue_date", "service_date", "due_date"] as const;
+const INVOICE_TIMESTAMP_KEYS = ["created_at_utc", "updated_at_utc"] as const;
+export function mapInvoiceDates<T extends Record<string, unknown>>(row: T): T {
+  const mapped = { ...row };
+  for (const key of INVOICE_DATE_KEYS) {
+    const v = mapped[key];
+    if (v instanceof Date) {
+      (mapped as Record<string, unknown>)[key] = v.toISOString().slice(0, 10);
+    }
+  }
+  for (const key of INVOICE_TIMESTAMP_KEYS) {
+    const v = mapped[key];
+    if (v instanceof Date) {
+      (mapped as Record<string, unknown>)[key] = v.toISOString();
+    }
+  }
+  return mapped;
+}
+
 async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: McpContext): Promise<unknown> {
   checkMcpToolScope(name, ctx);
   const tenantId = ctx.tenantId || "1";
@@ -1329,7 +1348,7 @@ async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: 
           [invoiceId, tenantId]
         );
         if (res.rows.length === 0) throw new Error(`Invoice ${invoiceId} not found`);
-        return cleanLigatureHacksFromValue(cleanDbRow(res.rows[0]));
+        return cleanLigatureHacksFromValue(mapInvoiceDates(cleanDbRow(res.rows[0])));
       }
     }
 
@@ -1478,18 +1497,56 @@ async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: 
     case "crm_get_zugferd_xml": {
       const invoiceId = (args.invoice_id_uuid || args.invoice_id || args.id_uuid || args.id) as string;
       if (!invoiceId) throw new Error("invoice_id_uuid is required");
-      let invoiceObj: Invoice | Record<string, unknown> | null = null;
+      let invoiceObj: InvoiceWithRecipient | null = null;
       let myCompany: Record<string, unknown> | null = null;
 
       if (isUsingFallback) {
-        invoiceObj = fallbackStore.invoices.find((i) => i.id_uuid === invoiceId);
+        const found = fallbackStore.invoices.find((i) => i.id_uuid === invoiceId);
+        if (found) {
+          invoiceObj = { ...found } as InvoiceWithRecipient;
+          if (invoiceObj.associated_company_id) {
+            const companyId = invoiceObj.associated_company_id;
+            const co = fallbackStore.companies.find((c) => c.id_uuid === companyId);
+            invoiceObj.co_name = co?.full_legal_name;
+            invoiceObj.co_street = co?.street;
+            invoiceObj.co_house_number = co?.house_number;
+            invoiceObj.co_postal_code = co?.postal_code;
+            invoiceObj.co_city = co?.city;
+            invoiceObj.co_country_code = co?.country_code;
+          } else if (invoiceObj.associated_contact_id) {
+            const contactId = invoiceObj.associated_contact_id;
+            const ct = fallbackStore.contacts.find((c) => c.id_uuid === contactId);
+            invoiceObj.ct_name = ct?.full_legal_name;
+            invoiceObj.ct_street = ct?.street;
+            invoiceObj.ct_house_number = ct?.house_number;
+            invoiceObj.ct_postal_code = ct?.postal_code;
+            invoiceObj.ct_city = ct?.city;
+          }
+        }
         myCompany = fallbackStore.myCompany;
       } else {
         const iRes = await pool.query(
-          `SELECT * FROM fiscal_billing_invoices WHERE id_uuid = $1 AND (tenant_id = $2 OR (tenant_id = '1' AND $2 = '1'))`,
+          `SELECT i.*,
+                   co.full_legal_name as co_name,
+                   co.street as co_street,
+                   co.house_number as co_house_number,
+                   co.postal_code as co_postal_code,
+                   co.city as co_city,
+                   co.country_code as co_country_code,
+                   co.email_address as co_email_address,
+                   ct.full_legal_name as ct_name,
+                   ct.street as ct_street,
+                   ct.house_number as ct_house_number,
+                   ct.postal_code as ct_postal_code,
+                   ct.city as ct_city,
+                   ct.email_address as ct_email_address
+           FROM fiscal_billing_invoices i
+           LEFT JOIN core_registry_companies co ON i.associated_company_id = co.id_uuid
+           LEFT JOIN core_registry_contacts ct ON i.associated_contact_id = ct.id_uuid
+           WHERE i.id_uuid = $1 AND (i.tenant_id = $2 OR (i.tenant_id = '1' AND $2 = '1'))`,
           [invoiceId, tenantId]
         );
-        if (iRes.rows.length > 0) invoiceObj = cleanDbRow(iRes.rows[0]);
+        if (iRes.rows.length > 0) invoiceObj = cleanDbRow(iRes.rows[0]) as InvoiceWithRecipient;
         const mcRes = await pool.query(
           `SELECT * FROM core_registry_my_company WHERE tenant_id = $1 OR (tenant_id = '1' AND $1 = '1') LIMIT 1`,
           [tenantId]
@@ -1500,7 +1557,7 @@ async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: 
       if (!invoiceObj) throw new Error(`Invoice ${invoiceId} not found`);
 
       const profile = inferProfileFromInvoice(invoiceObj);
-      const xml = generateZugferdXML(invoiceObj as unknown as Invoice, myCompany, profile);
+      const xml = generateZugferdXML(invoiceObj, myCompany, profile);
       return { invoice_id_uuid: invoiceId, xml_profile: profile, zugferd_xml: xml };
     }
 
@@ -1549,7 +1606,7 @@ async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: 
           position: pos,
           description: item.description,
           quantity: item.quantity,
-          unit_code: "PCE",
+          unit_code: "H87",
           unit_price: item.unit_price,
           vat_rate: vatRate,
           total_net: Math.round(net * 100) / 100,

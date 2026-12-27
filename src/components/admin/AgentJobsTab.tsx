@@ -111,7 +111,7 @@ export function AgentJobsTab() {
     setScheduleWeekday(String(job.schedule_weekday ?? 1));
     setDeliverTo((job.deliver_to as "session" | "mail_draft" | "telegram") || "session");
     setDeliverTarget(job.deliver_target || "");
-    setAllowedDomains((job.allowed_domains as string[] | null | undefined) || []);
+    setAllowedDomains((job.allowed_domains as DomainOption[] | null | undefined) || []);
     setErrorMsg("");
   };
 

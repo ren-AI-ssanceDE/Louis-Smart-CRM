@@ -785,7 +785,7 @@ export async function buildInvoicePDFBuffer(
     drawTextRight(`${item.vat_rate}%`, 455, currentY, 9, fontRegular, black);
     
     // Total
-    const totalNetStr = `${Number(item.total_net || (item.quantity * item.unit_price)).toFixed(2)} ${currencySymbol}`;
+    const totalNetStr = `${Number(item.total_net || ((item.quantity ?? 0) * (item.unit_price ?? 0))).toFixed(2)} ${currencySymbol}`;
     drawTextRight(totalNetStr, 540, currentY, 9, fontBold, black);
 
     // Draw description lines
@@ -976,7 +976,8 @@ export async function generateInvoiceFilesOnDisk(invoiceId: string, tenantId: st
         invoice = { ...found } as InvoicePDFContext;
         if (invoice) {
           if (invoice.associated_company_id) {
-            const co = fallbackStore.companies.find(c => c.id_uuid === invoice.associated_company_id);
+            const companyId = invoice.associated_company_id;
+            const co = fallbackStore.companies.find(c => c.id_uuid === companyId);
             invoice.entityType = "companies";
             invoice.entityId = co?.id_uuid;
             invoice.entityName = co?.full_legal_name;
@@ -986,7 +987,8 @@ export async function generateInvoiceFilesOnDisk(invoiceId: string, tenantId: st
             invoice.co_city = co?.city;
             invoice.co_country_code = co?.country_code;
           } else if (invoice.associated_contact_id) {
-            const ct = fallbackStore.contacts.find(c => c.id_uuid === invoice.associated_contact_id);
+            const contactId = invoice.associated_contact_id;
+            const ct = fallbackStore.contacts.find(c => c.id_uuid === contactId);
             invoice.entityType = "contacts";
             invoice.entityId = ct?.id_uuid;
             invoice.entityName = ct?.full_legal_name;
@@ -1023,11 +1025,11 @@ export async function generateInvoiceFilesOnDisk(invoiceId: string, tenantId: st
         if (invoice.associated_company_id) {
           invoice.entityType = "companies";
           invoice.entityId = invoice.associated_company_id;
-          invoice.entityName = invoice.co_name;
+          invoice.entityName = invoice.co_name ?? undefined;
         } else if (invoice.associated_contact_id) {
           invoice.entityType = "contacts";
           invoice.entityId = invoice.associated_contact_id;
-          invoice.entityName = invoice.ct_name;
+          invoice.entityName = invoice.ct_name ?? undefined;
         }
       }
     }

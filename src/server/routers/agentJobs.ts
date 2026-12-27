@@ -194,7 +194,7 @@ export const agentJobsRouter = router({
           (j: AgentJob) => j.id_uuid === input.id_uuid && (j.tenant_id === tenantId || j.tenant_id === "1")
         );
         if (idx === -1) throw new Error("Agent-Job nicht gefunden");
-        const removed = fallbackStore.agentJobs.splice(idx, 1)[0];
+        const removed = (fallbackStore.agentJobs || []).splice(idx, 1)[0];
         saveFallbackStore();
         await logAuditEvent({ tenantId, eventType: "AGENT_JOB", entityType: "agent_job", eventDetails: `delete: ${removed.job_name}`, actorIdentity: ctx.session?.user?.email || "unknown" });
         return { success: true };

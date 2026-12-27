@@ -126,7 +126,7 @@ export const ProposedChangeViewer: React.FC<ProposedChangeViewerProps> = ({
             <span className="text-slate-400 w-24 shrink-0 font-bold">{t('proposed_change.subject', { defaultValue: 'Betreff:' })}</span>
             <span className="text-white font-bold">{subject}</span>
           </div>
-          {proposedState.invoice_id && (
+          {Boolean(proposedState.invoice_id) && (
             <div className="flex border-b border-white/5 pb-2 text-accent-orange font-bold">
               <span className="text-slate-400 w-24 shrink-0 font-bold">{t('proposed_change.attachment', { defaultValue: 'Anhang:' })}</span>
               <span>{t('proposed_change.pdf_attachment', { uuid: String(proposedState.invoice_id).substring(0, 8), defaultValue: `Rechnungs-PDF (UUID: ${String(proposedState.invoice_id).substring(0, 8)}...)` })}</span>

@@ -620,7 +620,7 @@ export async function executeLocalKnowledgeSearch(tenantId: string, query: strin
       if (doc) {
         const chunks = (fallbackStore.louisAiKnowledgeChunks || [])
           .filter((c: LouisAiKnowledgeChunk) => c.document_id === doc.id_uuid)
-          .sort((a: LouisAiKnowledgeChunk, b: LouisAiKnowledgeChunk) => a.chunk_index - b.chunk_index);
+          .sort((a: LouisAiKnowledgeChunk, b: LouisAiKnowledgeChunk) => (a.chunk_index ?? 0) - (b.chunk_index ?? 0));
         fullChunkText = chunks.map((c: LouisAiKnowledgeChunk) => c.chunk_text).join("\n\n");
       }
     } else {
@@ -694,7 +694,7 @@ export async function executeLocalKnowledgeSearch(tenantId: string, query: strin
     
     // Fall A: Exakter Substring-Treffer
     if (comNameLower.length > 2 && normQuery.includes(comNameLower)) {
-      resolvedCompanyId = c.id_uuid;
+      resolvedCompanyId = c.id_uuid ?? null;
       activeScope = 'company';
       entityName = fullLegalName;
       break;
@@ -703,7 +703,7 @@ export async function executeLocalKnowledgeSearch(tenantId: string, query: strin
     // Case B: All significant terms of the company are mentioned in the query
     const terms = getSignificantTerms(fullLegalName);
     if (terms.length > 0 && terms.every(t => normQuery.includes(t))) {
-      resolvedCompanyId = c.id_uuid;
+      resolvedCompanyId = c.id_uuid ?? null;
       activeScope = 'company';
       entityName = fullLegalName;
       break;
@@ -718,7 +718,7 @@ export async function executeLocalKnowledgeSearch(tenantId: string, query: strin
       const conNameLower = conName.toLowerCase();
       
       if (conNameLower.length > 2 && normQuery.includes(conNameLower)) {
-        resolvedContactId = c.id_uuid;
+        resolvedContactId = c.id_uuid ?? null;
         activeScope = 'contact';
         entityName = conName;
         break;
@@ -728,7 +728,7 @@ export async function executeLocalKnowledgeSearch(tenantId: string, query: strin
       const firstName = (c.first_name || '').toLowerCase().trim();
       const lastName = (c.last_name || '').toLowerCase().trim();
       if (firstName.length > 2 && lastName.length > 2 && normQuery.includes(firstName) && normQuery.includes(lastName)) {
-        resolvedContactId = c.id_uuid;
+        resolvedContactId = c.id_uuid ?? null;
         activeScope = 'contact';
         entityName = conName;
         break;
@@ -1883,7 +1883,7 @@ export async function executeLearnWorkflow(
       undefined,
       skill_description,
       skill_tags,
-      skill_category
+      skill_category ?? undefined
     );
 
     // P0-4 (058): Ehrliche Antwort — die Message nennt die TATSÄCHLICH gespeicherten
@@ -2007,7 +2007,7 @@ export async function searchRelevantSkills(
         .sort((a, b) => b.score - a.score)
         .slice(0, clampedK);
       return scored.map((x) => ({
-        id_uuid: x.w.id_uuid,
+        id_uuid: x.w.id_uuid ?? '',
         workflow_name: x.w.workflow_name,
         workflow_description: x.w.workflow_description || "",
         skill_description: skillDescOf(x.w),
@@ -2299,7 +2299,7 @@ export async function executeWorkflowMacro(tenantId: string, toolName: string, a
     }
 
     // RUNNING-Check vor Instanz-INSERT (uq_workflow_running_instance_idx — saveInstance fängt UNIQUE-Fehler still ab)
-    const runningId = await getRunningWorkflowInstanceId(tenantId, wf.id_uuid);
+    const runningId = await getRunningWorkflowInstanceId(tenantId, wf.id_uuid ?? '');
     if (runningId) {
       await logAuditEvent({ tenantId, eventType: "WORKFLOW_MACRO", entityType: "workflow", eventDetails: `${wf.workflow_name}: failed (läuft bereits)`, actorIdentity: "agentRuntime" });
       return createToolError(`Workflow '${wf.workflow_name}' läuft bereits.`);
@@ -2313,7 +2313,7 @@ export async function executeWorkflowMacro(tenantId: string, toolName: string, a
       fallbackStore.workflowInstances.push({
         id_uuid: instanceId,
         tenant_id: tenantId,
-        workflow_id: wf.id_uuid,
+        workflow_id: wf.id_uuid ?? '',
         status: "RUNNING",
         initial_payload: initialPayload,
         current_step_index: 0,

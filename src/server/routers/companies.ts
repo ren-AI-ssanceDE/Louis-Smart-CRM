@@ -58,7 +58,7 @@ export const companiesRouter = router({
         fallbackStore.companies.unshift(newComp);
         saveFallbackStore();
         getEntityStoragePath("companies", id, input.full_legal_name, ctx.tenantId);
-        workflowEventBus.emitEvent(ctx.tenantId, 'company.created', { id_uuid: id, ...input });
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.created', { id_uuid: id, ...input });
         return { id_uuid: id };
       }
       await pool.query(`
@@ -84,7 +84,7 @@ export const companiesRouter = router({
       ]);
       
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'CREATE',
         entityType: 'COMPANY',
         entityId: id,
@@ -93,7 +93,7 @@ export const companiesRouter = router({
       });
 
       getEntityStoragePath("companies", id, input.full_legal_name, ctx.tenantId);
-      workflowEventBus.emitEvent(ctx.tenantId, 'company.created', { id_uuid: id, ...input });
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.created', { id_uuid: id, ...input });
       return { id_uuid: id };
     }),
 
@@ -181,14 +181,14 @@ export const companiesRouter = router({
         
         if (wasDraft) {
           const rowData = fallbackStore.companies.find(c => c.id_uuid === id_uuid);
-          workflowEventBus.emitEvent(ctx.tenantId, 'company.created', {
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.created', {
             ...(rowData || {}),
             id_uuid,
             ...data,
             labels: data.labels || []
           });
         } else {
-          workflowEventBus.emitEvent(ctx.tenantId, 'company.updated', updatedCompanyPayload);
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.updated', updatedCompanyPayload);
         }
         return { success: true, updated_at_utc: fallbackTime };
       }
@@ -232,7 +232,7 @@ export const companiesRouter = router({
         }
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'UPDATE',
           entityType: 'COMPANY',
           entityId: id_uuid,
@@ -240,7 +240,7 @@ export const companiesRouter = router({
           actorIdentity: ctx.session?.user?.email || 'unknown'
         });
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'company.created', {
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.created', {
           ...(rowData || {}),
           id_uuid,
           ...data,
@@ -248,7 +248,7 @@ export const companiesRouter = router({
         });
       } else {
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'UPDATE',
           entityType: 'COMPANY',
           entityId: id_uuid,
@@ -256,7 +256,7 @@ export const companiesRouter = router({
           actorIdentity: ctx.session?.user?.email || 'unknown'
         });
 
-        workflowEventBus.emitEvent(ctx.tenantId, 'company.updated', updatedCompanyPayload);
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.updated', updatedCompanyPayload);
       }
 
       return { success: true, updated_at_utc: newUpdatedAt };
@@ -371,7 +371,7 @@ export const companiesRouter = router({
         }
 
         await logAuditEvent({
-          tenantId: ctx.tenantId,
+          tenantId: ctx.tenantId ?? "1",
           eventType: 'CREATE',
           entityType: 'COMPANY',
           entityId: id,
@@ -392,7 +392,7 @@ export const companiesRouter = router({
         fallbackStore.companies = fallbackStore.companies.filter(c => c.id_uuid !== input.id_uuid);
         saveFallbackStore();
  // 4A T2: sauberes Delete-Event
-        workflowEventBus.emitEvent(ctx.tenantId, 'company.deleted', { id_uuid: input.id_uuid });
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.deleted', { id_uuid: input.id_uuid });
         return { success: true };
       }
       await pool.query("UPDATE core_registry_contacts SET associated_company_id = NULL WHERE associated_company_id = $1 AND (tenant_id = $2 OR tenant_id = '1')", [input.id_uuid, ctx.tenantId]);
@@ -400,7 +400,7 @@ export const companiesRouter = router({
       await pool.query("UPDATE sys_louis_ai_knowledge_metadata SET associated_company_id = NULL WHERE associated_company_id = $1 AND (tenant_id = $2 OR tenant_id = '1')", [input.id_uuid, ctx.tenantId]);
       await pool.query("DELETE FROM core_registry_companies WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1')", [input.id_uuid, ctx.tenantId]);
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'DELETE',
         entityType: 'COMPANY',
         entityId: input.id_uuid,
@@ -408,7 +408,7 @@ export const companiesRouter = router({
         actorIdentity: ctx.session?.user?.email || 'unknown'
       });
  // 4A T2: sauberes Delete-Event
-      workflowEventBus.emitEvent(ctx.tenantId, 'company.deleted', { id_uuid: input.id_uuid });
+      workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.deleted', { id_uuid: input.id_uuid });
       return { success: true };
     }),
 
@@ -426,7 +426,7 @@ export const companiesRouter = router({
           };
           saveFallbackStore();
           // Emit company.created event to start automatic workflows
-          workflowEventBus.emitEvent(ctx.tenantId, 'company.created', fallbackStore.companies[idx]);
+          workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.created', fallbackStore.companies[idx]);
         }
         return { success: true };
       }
@@ -441,7 +441,7 @@ export const companiesRouter = router({
       `, [input.id_uuid, ctx.tenantId]);
       
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: 'UPDATE',
         entityType: 'COMPANY',
         entityId: input.id_uuid,
@@ -465,7 +465,7 @@ export const companiesRouter = router({
           labels
         };
         // Emit company.created event to start automatic workflows
-        workflowEventBus.emitEvent(ctx.tenantId, 'company.created', companyPayload);
+        workflowEventBus.emitEvent(ctx.tenantId ?? "1", 'company.created', companyPayload);
       }
 
       return { success: true };

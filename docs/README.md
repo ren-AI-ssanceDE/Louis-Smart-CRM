@@ -33,7 +33,7 @@ Louis versteht die Anweisung, bereitet alles vor — und **fragt Sie um Erlaubni
 
 ## Wie starte ich?
 
-Am einfachsten starten Sie das komplette System mit einem Befehl (Docker muss installiert sein):
+Am einfachsten starten Sie das komplette System mit einem Befehl (Docker muss installiert sein). Legen Sie zuvor die Umgebung an: `.env.example` nach `.env` kopieren und darin `POSTGRES_PASSWORD` auf ein eigenes, sicheres Passwort setzen (ohne diesen Wert bricht der Start ab).
 
 ```bash
 docker compose up --build -d
@@ -104,6 +104,7 @@ npm run dev          # Entwicklungsserver auf Port 3000
 **Docker Compose** (vollständiger Stack: db, app, telegram-bot-gate, whisper, ollama):
 
 ```bash
+cp .env.example .env   # darin POSTGRES_PASSWORD auf ein eigenes sicheres Passwort setzen
 docker compose up --build -d
 ```
 

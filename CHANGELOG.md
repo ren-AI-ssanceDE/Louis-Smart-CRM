@@ -2,6 +2,17 @@
 
 Alle wesentlichen Änderungen pro Version. Format basiert auf [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.0] — 2026-12-12
+
+- **UI-Plugins:** Eigene Ansichten und Funktionen direkt im CRM — per Beschreibung in natürlicher Sprache erzeugt oder als TypeScript-Datei eingebunden; erscheinen als eigene Seite, Dashboard-Kachel oder Admin-Tab. Mit Werkzeugverzeichnis, eigenem Speicher je Plugin (mit einstellbarer Grenze) und Fehlerkanal.
+- **MCP-Anbindung:** Generische OAuth-Anbindung mit automatischer Token-Erneuerung — jeder Dienst mit oder ohne OAuth anbindbar, ohne fest verdrahtete Vorgaben; jede Server-Einstellung liegt im Admin-Bereich.
+- **MCP-Toolaufrufe:** Jeder Aufruf hält strikt das Schema des Ziel-Dienstes ein — Dienste mit strenger Prüfung weisen Louis nicht mehr wegen zusätzlicher Felder ab.
+- **MCP-Listenparameter:** Kommagetrennte Werte für Listen-Parameter wandelt Louis automatisch in echte Listen um — Wetter-Kacheln und ähnliche Abfragen laufen zuverlässig.
+- **Plugin-Builder:** Listen-Parameter werden beim Erzeugen eines Plugins direkt als Liste geschrieben.
+- **Sicherheit:** Zugangsdaten werden zentral verschlüsselt gespeichert und entschlüsselt ausgeliefert; der Schlüssel entsteht automatisch.
+- **Telegram-Dienst:** Die Konfiguration setzt jetzt einen Nachweis voraus.
+- **Installation:** Das Datenbank-Passwort kommt aus der Umgebungs-Vorlage; die Anleitung führt Schritt für Schritt durch den Start.
+
 ## [2.1.17] — 2026-10-23
 
 - **E-Mail-Versand:** Zu große Anhänge werden mit einer klaren Meldung abgefangen (Grenze konfigurierbar); die Zertifikatsprüfung des Servers ist standardmäßig aktiv und lässt sich für eigene Server gezielt lockern.

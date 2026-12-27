@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { spawn } from "node:child_process";
 import { Agent as UndiciAgent } from "undici";
+import { resolveTlsRejectUnauthorized } from "./oauthProvisioning.js";
 import type { McpExternalServer } from "../../types.js";
 
 // --- Neue Konfig-Felder (C.3 erweitert Schema/DB/UI; hier schon lesbar) ------
@@ -20,6 +21,7 @@ export interface ServerConfigOverrides {
   keepalive_interval_s?: number | null;
   idle_timeout_s?: number | null;
   max_lifetime_s?: number | null;
+  max_calls_s?: number | null;
   trust?: string | null;
   supports_parallel_tool_calls?: boolean | null;
   custom_headers?: string | null;
@@ -74,13 +76,8 @@ function buildDispatcher(server: ServerWithConfig): unknown {
   if (!url.startsWith("https://")) return undefined;
   const overrides = server as ServerConfigOverrides;
   const connect: Record<string, unknown> = {};
-  if (overrides.ssl_verify === true) {
-    // strict: System-CAs verwenden (kein rejectUnauthorized-Flag)
-    connect.rejectUnauthorized = true;
-  } else {
-    // Default (false/undefined): self-signed tolerieren (bisheriges Verhalten)
-    connect.rejectUnauthorized = false;
-  }
+  // S25: ssl_verify steuert die Zertifikatsprüfung (streng nur bei true).
+  connect.rejectUnauthorized = resolveTlsRejectUnauthorized(overrides.ssl_verify);
   const cert = overrides.client_cert;
   const key = overrides.client_key;
   if (cert) {
@@ -99,6 +96,7 @@ interface StatelessConfig {
   envVars: Record<string, string>;
   timeoutMs: number;
   dispatcher: unknown;
+  workingDir?: string;
 }
 
 interface StatelessJsonRpcResult {
@@ -185,7 +183,8 @@ export class StatelessMcpClient {
     const args = isWinNpx ? ["/c", "npx", ...this.cfg.args] : this.cfg.args;
     this.child = spawn(cmd, args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...this.cfg.envVars }
+      env: { ...process.env, ...this.cfg.envVars },
+      cwd: this.cfg.workingDir
     });
     this.pending = new Map();
     this.stdoutBuf = "";
@@ -199,7 +198,7 @@ export class StatelessMcpClient {
         try {
           const msg = JSON.parse(line) as { id?: number; result?: unknown; error?: { code?: number; message?: string } };
           const resolve = msg.id !== undefined ? this.pending.get(msg.id) : undefined;
-          if (resolve) {
+          if (resolve && msg.id !== undefined) {
             this.pending.delete(msg.id);
             resolve(msg.error ? { error: msg.error } : { result: msg.result });
           }
@@ -310,6 +309,7 @@ function buildSdkTransport(server: ServerWithConfig, headers: Record<string, str
       command: isWinNpx ? "cmd" : server.endpoint_or_command,
       args: isWinNpx ? ["/c", "npx", ...(server.command_args || [])] : server.command_args || [],
       env,
+      cwd: server.working_dir ?? undefined,
       // stderr: "pipe" OHNE Konsument = Deadlock (Puffer voll → Prozess hängt, Live-Check 2026-08-19)
       stderr: "inherit"
     });
@@ -334,7 +334,8 @@ function buildStatelessClient(server: ServerWithConfig, headers: Record<string, 
     headers,
     envVars,
     timeoutMs: (overrides.connect_timeout_s ?? 30) * 1000,
-    dispatcher: buildDispatcher(server)
+    dispatcher: buildDispatcher(server),
+    workingDir: server.working_dir ?? undefined
   });
 }
 

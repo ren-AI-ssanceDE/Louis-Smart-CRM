@@ -69,7 +69,7 @@ COPY --from=builder --chown=app:app /app/vite.config.ts ./vite.config.ts
 # Created with explicit ownership; no recursive chown over node_modules.
 # /app/.npm = npm-Cache der App (HOME=/app, User 'app') — als Volume npm_cache gemountet;
 # die app:app-Rechte hier sorgen dafür, dass das frisch angelegte Volume beschreibbar ist.
-RUN install -d -o app -g app /app/companies_data_vault /app/contacts_data_vault /app/knowledge_data_vault /app/uploads /app/.npm
+RUN install -d -o app -g app /app/companies_data_vault /app/contacts_data_vault /app/knowledge_data_vault /app/uploads /app/.npm /app/secrets
 
 ENV NODE_ENV=production
 ENV PORT=3000

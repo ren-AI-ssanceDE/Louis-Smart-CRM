@@ -26,7 +26,7 @@ export interface AIMetadata {
   created_by_identity?: EntitySource;
   ai_confidence_score?: number;
   is_verified_by_human?: boolean;
-  raw_source_data?: string;
+  raw_source_data?: string | null;
   metadata?: { company_short_code?: string; [key: string]: unknown } | null;
 }
 
@@ -34,28 +34,28 @@ export interface Company extends AIMetadata {
   id_uuid?: string;
   tenant_id?: string;
   full_legal_name?: string;
-  short_code?: string;
-  tax_vat_id?: string;
-  tax_number?: string;
-  responsible_person?: string;
-  street?: string;
-  house_number?: string;
-  postal_code?: string;
-  city?: string;
+  short_code?: string | null;
+  tax_vat_id?: string | null;
+  tax_number?: string | null;
+  responsible_person?: string | null;
+  street?: string | null;
+  house_number?: string | null;
+  postal_code?: string | null;
+  city?: string | null;
   country_code?: string;
-  email_address?: string;
-  email_2?: string;
-  website?: string;
-  phone_number?: string;
-  mobile_number?: string;
-  fax_number?: string;
-  iban?: string;
-  bic_swift?: string;
-  bank_name?: string;
-  leitweg_id?: string;
-  payment_term?: string;
-  price_list?: string;
-  custom_documents?: string;
+  email_address?: string | null;
+  email_2?: string | null;
+  website?: string | null;
+  phone_number?: string | null;
+  mobile_number?: string | null;
+  fax_number?: string | null;
+  iban?: string | null;
+  bic_swift?: string | null;
+  bank_name?: string | null;
+  leitweg_id?: string | null;
+  payment_term?: string | null;
+  price_list?: string | null;
+  custom_documents?: string | null;
   labels?: string[];
   opt_in_marketing?: boolean;
   opt_in_social_media?: boolean;
@@ -71,23 +71,23 @@ export interface Contact extends AIMetadata {
   id_uuid?: string;
   tenant_id?: string;
   full_legal_name?: string;
-  first_name?: string;
+  first_name?: string | null;
   last_name?: string;
-  responsible_person?: string;
-  salutation?: string;
-  gender_identity?: string;
-  date_of_birth?: string;
-  region?: string;
-  street?: string;
-  house_number?: string;
-  postal_code?: string;
-  city?: string;
-  email_address?: string;
-  email_2?: string;
-  website?: string;
-  phone_number?: string;
-  fax_number?: string;
-  mobile_number?: string;
+  responsible_person?: string | null;
+  salutation?: string | null;
+  gender_identity?: string | null;
+  date_of_birth?: string | null;
+  region?: string | null;
+  street?: string | null;
+  house_number?: string | null;
+  postal_code?: string | null;
+  city?: string | null;
+  email_address?: string | null;
+  email_2?: string | null;
+  website?: string | null;
+  phone_number?: string | null;
+  fax_number?: string | null;
+  mobile_number?: string | null;
   language?: string;
   labels?: string[];
   opt_in_marketing?: boolean;
@@ -95,13 +95,13 @@ export interface Contact extends AIMetadata {
   opt_in_direct_message?: boolean;
   opt_in_sms?: boolean;
   opt_in_phone?: boolean;
-  tax_vat_id?: string;
-  iban?: string;
-  bic_swift?: string;
-  payment_term?: string;
-  price_list?: string;
-  custom_documents?: string;
-  associated_company_id?: string;
+  tax_vat_id?: string | null;
+  iban?: string | null;
+  bic_swift?: string | null;
+  payment_term?: string | null;
+  price_list?: string | null;
+  custom_documents?: string | null;
+  associated_company_id?: string | null;
   company_name?: string;
   created_at_utc?: string | Date;
   updated_at_utc?: string | Date;
@@ -121,30 +121,30 @@ export type InvoiceLineItem = LineItem;
 export interface Invoice extends AIMetadata {
   id_uuid?: string;
   invoice_number: string;
-  associated_company_id?: string;
+  associated_company_id?: string | null;
   company_name?: string;
-  associated_contact_id?: string;
+  associated_contact_id?: string | null;
   contact_full_name?: string;
-  bank_account?: string;
+  bank_account?: string | null;
   issue_date: string;
-  service_date?: string;
-  due_date?: string;
-  payment_term?: string;
+  service_date?: string | null;
+  due_date?: string | null;
+  payment_term?: string | null;
   is_vat_inclusive: boolean;
   total_net_amount: number;
   total_vat_amount: number;
   total_gross_amount: number;
   vat_rate: number;
   currency_code: string;
-  leitweg_id?: string;
+  leitweg_id?: string | null;
   invoice_line_items_json?: string;
   invoice_line_items?: LineItem[];
-  introductory_text?: string;
-  closing_text?: string;
+  introductory_text?: string | null;
+  closing_text?: string | null;
   payment_status: 'draft' | 'issued' | 'paid' | 'cancelled' | 'overdue';
   status?: 'draft' | 'issued' | 'paid' | 'cancelled' | 'overdue';
-  zugferd_xml_metadata?: string;
-  raw_source_data?: string;
+  zugferd_xml_metadata?: string | null;
+  raw_source_data?: string | null;
   created_at_utc?: string | Date;
   updated_at_utc?: string | Date;
 }
@@ -259,7 +259,7 @@ export interface SmtpSettings extends AIMetadata {
   smtp_password_secret: string;
   is_secure_connection?: boolean;
   sender_email_address: string;
-  sender_display_name?: string;
+  sender_display_name?: string | null;
   max_attachment_mb?: number | null;
   allow_self_signed_tls?: boolean | null;
 }
@@ -367,6 +367,8 @@ export interface LouisAiConfig {
   // C.4 (Plan 2026-08-19): MCP-Genehmigungs-Timeout (s) + stdio-Session-Limit (Regel 12)
   mcp_approval_timeout_s?: number | null;
   mcp_stdio_max_sessions?: number | null;
+  // Grenze fuer den Speicher eines UI-Plugins in Bytes (null = unbegrenzt).
+  ui_plugin_storage_limit_bytes?: number | null;
  // Phase 7 (Parität): MCP-Registry & Subagent (NULL = Backend-Default, Regel 12)
   mcp_refresh_interval_s?: number | null;
   subtask_timeout_s?: number | null;
@@ -618,8 +620,8 @@ export type ProposedActionTypes = 'CREATE' | 'UPDATE' | 'DELETE' | 'SEND' | 'MOV
 export interface ProposedChanges {
   entity_type: ProposedEntityTypes;
   action: ProposedActionTypes;
-  id_uuid?: string;
-  proposed_state: Record<string, unknown>;
+  id_uuid?: string | null;
+  proposed_state: Record<string, unknown> | null;
   explanation_rational: string;
 }
 
@@ -908,13 +910,13 @@ export interface CouncilMessage {
   fallbackMetadata?: CouncilFallbackMetadata;
 }
 
-export type McpPresetCategory = 'google' | 'developer' | 'productivity' | 'database' | 'search' | 'communication' | 'knowledge';
-
 export interface McpPresetField {
   key: string;
   label: string;
   type: 'string' | 'password' | 'select' | 'boolean';
   required: boolean;
+  secret?: boolean;
+  hint?: string;
   description?: string;
   placeholder?: string;
   options?: { label: string; value: string }[];
@@ -926,15 +928,37 @@ export interface McpPresetDefinition {
   name: string;
   description: string;
   icon: string;
-  category: McpPresetCategory;
+  category: string;
   transportType: 'stdio' | 'sse' | 'streamable_http' | 'http';
   command?: string;
   args?: string[];
   url?: string;
   authType: 'none' | 'basic' | 'bearer' | 'api_key' | 'oauth2';
-  oauthProvider?: 'google' | 'github' | 'slack';
   requiredScopes?: string[];
+  oauthIssuer?: string;
+  oauthAuthorizationEndpoint?: string;
+  oauthTokenEndpoint?: string;
+  oauthResource?: string;
+  oauthAuthorizationExtraParams?: Record<string, string>;
   fields: McpPresetField[];
+  headers?: Record<string, string>;
+  envVars?: Record<string, string>;
+  tokenEnvMap?: Record<string, string>;
+  credentialFiles?: Array<{
+    path: string;
+    content_type?: 'oauth_client_keys' | 'oauth_token' | 'json';
+    template?: Record<string, unknown>;
+    env?: string;
+  }>;
+  homeMode?: string;
+  workingDir?: string;
+  stdioEnv?: Record<string, string>;
+  mcpProtocolVersion?: string;
+  connectTimeoutS?: number;
+  idleTimeoutS?: number;
+  maxLifetimeS?: number;
+  maxCallsS?: number;
+  refreshSkewS?: number;
   defaultToolMappings?: Array<{
     mcpToolName: string;
     louisToolName: string;
@@ -991,7 +1015,9 @@ export type {
   McpApprovalRequestRecord,
   McpDomainQueryInput,
   McpToolAliasConfig,
-  McpSanitizeOptions
+  McpSanitizeOptions,
+  UiPlugin,
+  UiPluginListItem
 } from './lib/schemas';
 
 // --- S1: Session-Recall-Hit (recall_sessions) ---

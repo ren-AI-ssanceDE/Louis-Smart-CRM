@@ -946,7 +946,7 @@ export const LouisAiSettingsForm = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-56 overflow-y-auto pr-2">
-                  {modelsData?.models?.map((m: { id: string; name?: string; description?: string }) => (
+                  {modelsData?.models?.map((m) => (
                     <button
                       key={m.id}
                       type="button"

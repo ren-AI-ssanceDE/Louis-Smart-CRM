@@ -51,11 +51,11 @@ interface Workflow {
   is_active?: boolean;
   direct_send_email?: boolean;
   // S5-Skill-Metadaten (Frontmatter)
-  skill_description?: string;
-  skill_tags?: string[];
-  skill_category?: string;
-  skill_version?: number;
-  skill_pitfalls?: Array<string | Record<string, unknown>>;
+  skill_description?: string | null;
+  skill_tags?: string[] | null;
+  skill_category?: string | null;
+  skill_version?: number | null;
+  skill_pitfalls?: Array<string | Record<string, unknown>> | null;
  // 4B: DAG-Struktur (visueller Graph)
   dag_structure?: IWorkflowDAG | Record<string, unknown> | string | null;
 }
@@ -370,7 +370,7 @@ export const LouisAiWorkflowsTab = () => {
  // Option A: DAG ist der einzige Workflow-Pfad — der bearbeitete
       // Graph wird mitgespeichert; ohne formDag erzeugt das Backend automatisch
       // eine lineare DAG-Kette aus tool_chain_sequence
-      dag_structure: formDag || undefined
+      dag_structure: formDag ? (formDag as unknown as Record<string, unknown>) : undefined
     });
   };
 
@@ -787,7 +787,7 @@ export const LouisAiWorkflowsTab = () => {
                         {t('admin:workflows_tab.crm_event_label', { defaultValue: 'CRM Ereignis' })}
                       </label>
                       <select
-                        value={formTriggerConfig.event_name || 'contact.created'}
+                        value={String(formTriggerConfig.event_name || 'contact.created')}
                         onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, event_name: e.target.value })}
                         className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold h-11"
                       >
@@ -821,7 +821,7 @@ export const LouisAiWorkflowsTab = () => {
                         <input
                           type="number"
                           min="0"
-                          value={formTriggerConfig.delay_seconds || 0}
+                          value={Number(formTriggerConfig.delay_seconds) || 0}
                           onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, delay_seconds: Math.max(0, parseInt(e.target.value || '0', 10)) })}
                           className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-mono font-semibold h-11"
                         />
@@ -851,7 +851,7 @@ export const LouisAiWorkflowsTab = () => {
                                 {t('admin:workflows_tab.cond_logic_label', { defaultValue: 'Verknüpfung:' })}
                               </label>
                               <select
-                                value={formTriggerConfig.logic || 'AND'}
+                                value={String(formTriggerConfig.logic || 'AND')}
                                 onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, logic: e.target.value as 'AND' | 'OR' })}
                                 data-testid="trigger-condition-logic"
                                 className="w-32 bg-primary-dark border border-white/5 p-2 rounded-lg text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold h-8"
@@ -950,7 +950,7 @@ export const LouisAiWorkflowsTab = () => {
                         {t('admin:workflows_tab.frequency_label', { defaultValue: 'Frequenz' })}
                       </label>
                       <select
-                        value={formTriggerConfig.frequency || 'daily'}
+                        value={String(formTriggerConfig.frequency || 'daily')}
                         onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, frequency: e.target.value })}
                         className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold h-11"
                       >
@@ -969,7 +969,7 @@ export const LouisAiWorkflowsTab = () => {
                         <input
                           type="text"
                           placeholder="08:30"
-                          value={formTriggerConfig.time || '08:30'}
+                          value={String(formTriggerConfig.time || '08:30')}
                           onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, time: e.target.value })}
                           className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-mono font-semibold h-11"
                         />
@@ -981,7 +981,7 @@ export const LouisAiWorkflowsTab = () => {
                           {t('admin:workflows_tab.weekday_label', { defaultValue: 'Wochentag (1=Montag … 7=Sonntag)' })}
                         </label>
                         <select
-                          value={formTriggerConfig.weekday || '1'}
+                          value={String(formTriggerConfig.weekday || '1')}
                           onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, weekday: e.target.value })}
                           className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold h-11"
                         >
@@ -1003,7 +1003,7 @@ export const LouisAiWorkflowsTab = () => {
                         <input
                           type="text"
                           placeholder="0 8 * * 1"
-                          value={formTriggerConfig.cron || '0 8 * * 1'}
+                          value={String(formTriggerConfig.cron || '0 8 * * 1')}
                           onChange={(e) => setFormTriggerConfig({ ...formTriggerConfig, cron: e.target.value })}
                           className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-mono font-semibold h-11"
                         />
@@ -1206,7 +1206,7 @@ export const LouisAiWorkflowsTab = () => {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                deleteWorkflowMutation.mutate({ id_uuid: workflow.id_uuid });
+                                deleteWorkflowMutation.mutate({ id_uuid: workflow.id_uuid ?? '' });
                                 setConfirmDeleteId(null);
                               }}
                               className="px-2.5 py-1 bg-red-500 hover:bg-red-650 text-white rounded-lg text-[10px] font-bold uppercase transition-all"
@@ -1248,7 +1248,7 @@ export const LouisAiWorkflowsTab = () => {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setConfirmDeleteId(workflow.id_uuid);
+                                setConfirmDeleteId(workflow.id_uuid ?? null);
                               }}
                               className="p-2 border border-white/5 text-slate-500 hover:text-red-500 hover:bg-red-500/5 rounded-xl transition-all"
                               title={t('admin:workflows_tab.delete_tooltip', { defaultValue: 'Workflow löschen' })}
@@ -1453,7 +1453,7 @@ export const LouisAiWorkflowsTab = () => {
                               type="button"
                               onClick={() => {
                                 const newStatus = wf.is_active === false ? true : false;
-                                toggleWorkflowStatusMutation.mutate({ id_uuid: wf.id_uuid, is_active: newStatus });
+                                toggleWorkflowStatusMutation.mutate({ id_uuid: wf.id_uuid ?? '', is_active: newStatus });
                               }}
                               disabled={toggleWorkflowStatusMutation.isPending}
                               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider font-display transition-all ${wf.is_active !== false ? 'bg-green-500/10 border-green-500/20 text-green-400 hover:bg-green-500/20' : 'bg-red-500/10 border-red-500/20 text-red-400 hover:bg-red-500/20'}`}
@@ -1504,7 +1504,7 @@ export const LouisAiWorkflowsTab = () => {
                                   {t('admin:workflows_tab.crm_event_label', { defaultValue: 'CRM Ereignis' })}
                                 </label>
                                 <select
-                                  value={triggerConfig.event_name || 'contact.created'}
+                                  value={String(triggerConfig.event_name || 'contact.created')}
                                   onChange={(e) => setTriggerConfig({ ...triggerConfig, event_name: e.target.value })}
                                   className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold"
                                 >
@@ -1538,7 +1538,7 @@ export const LouisAiWorkflowsTab = () => {
                                 <input
                                   type="number"
                                   min="0"
-                                  value={triggerConfig.delay_seconds || 0}
+                                  value={Number(triggerConfig.delay_seconds) || 0}
                                   onChange={(e) => setTriggerConfig({ ...triggerConfig, delay_seconds: Math.max(0, parseInt(e.target.value || '0', 10)) })}
                                   className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-mono font-semibold"
                                 />
@@ -1553,7 +1553,7 @@ export const LouisAiWorkflowsTab = () => {
                                   {t('admin:workflows_tab.frequency_label', { defaultValue: 'Frequenz' })}
                                 </label>
                                 <select
-                                  value={triggerConfig.frequency || 'daily'}
+                                  value={String(triggerConfig.frequency || 'daily')}
                                   onChange={(e) => setTriggerConfig({ ...triggerConfig, frequency: e.target.value })}
                                   className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold"
                                 >
@@ -1572,7 +1572,7 @@ export const LouisAiWorkflowsTab = () => {
                                   <input
                                     type="text"
                                     placeholder="08:30"
-                                    value={triggerConfig.time || '08:30'}
+                                    value={String(triggerConfig.time || '08:30')}
                                     onChange={(e) => setTriggerConfig({ ...triggerConfig, time: e.target.value })}
                                     className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-mono font-semibold"
                                   />
@@ -1584,7 +1584,7 @@ export const LouisAiWorkflowsTab = () => {
                                     {t('admin:workflows_tab.weekday_label', { defaultValue: 'Wochentag (1=Montag … 7=Sonntag)' })}
                                   </label>
                                   <select
-                                    value={triggerConfig.weekday || '1'}
+                                    value={String(triggerConfig.weekday || '1')}
                                     onChange={(e) => setTriggerConfig({ ...triggerConfig, weekday: e.target.value })}
                                     className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-semibold"
                                   >
@@ -1606,7 +1606,7 @@ export const LouisAiWorkflowsTab = () => {
                                   <input
                                     type="text"
                                     placeholder="0 8 * * 1"
-                                    value={triggerConfig.cron || '0 8 * * 1'}
+                                    value={String(triggerConfig.cron || '0 8 * * 1')}
                                     onChange={(e) => setTriggerConfig({ ...triggerConfig, cron: e.target.value })}
                                     className="w-full bg-primary-dark border border-white/5 p-2.5 rounded-xl text-xs text-white focus:outline-none focus:border-accent-orange/30 font-mono font-semibold"
                                   />
@@ -1620,7 +1620,7 @@ export const LouisAiWorkflowsTab = () => {
 
                           <button
                             type="button"
-                            onClick={() => updateTriggerMutation.mutate({ id_uuid: wf.id_uuid, trigger_type: triggerType, trigger_config: triggerConfig })}
+                            onClick={() => updateTriggerMutation.mutate({ id_uuid: wf.id_uuid ?? '', trigger_type: triggerType, trigger_config: triggerConfig })}
                             disabled={updateTriggerMutation.isPending}
                             className="w-full mt-2 py-2 bg-accent-blue hover:bg-accent-blue/80 text-white text-[10px] font-black uppercase tracking-wider font-display rounded-xl transition-all cursor-pointer"
                           >
@@ -1669,7 +1669,7 @@ export const LouisAiWorkflowsTab = () => {
                       {/* Execute Now Button */}
                       <button
                         type="button"
-                        onClick={() => triggerWorkflowMutation.mutate({ id_uuid: wf.id_uuid })}
+                        onClick={() => triggerWorkflowMutation.mutate({ id_uuid: wf.id_uuid ?? '' })}
                         disabled={triggerWorkflowMutation.isPending}
                         className="w-full py-3 bg-gradient-to-r from-accent-orange to-amber-500 hover:from-accent-orange/90 hover:to-amber-500/90 text-white text-[11px] font-black uppercase tracking-wider font-display rounded-xl transition-all cursor-pointer shadow-lg shadow-accent-orange/10 flex items-center justify-center gap-2"
                       >
@@ -1686,7 +1686,7 @@ export const LouisAiWorkflowsTab = () => {
                             <div className="flex gap-1.5">
                               <button
                                 onClick={() => {
-                                  deleteWorkflowMutation.mutate({ id_uuid: wf.id_uuid });
+                                  deleteWorkflowMutation.mutate({ id_uuid: wf.id_uuid ?? '' });
                                   setConfirmDeleteId(null);
                                 }}
                                 className="px-2.5 py-1 bg-red-500 hover:bg-red-650 text-white rounded-lg text-[10px] font-bold uppercase transition-all"
@@ -1718,7 +1718,7 @@ export const LouisAiWorkflowsTab = () => {
                               {t('common:edit', { defaultValue: 'Bearbeiten' })}
                             </button>
                             <button
-                              onClick={() => setConfirmDeleteId(wf.id_uuid)}
+                              onClick={() => setConfirmDeleteId(wf.id_uuid ?? null)}
                               className="px-3 py-2.5 border border-white/5 hover:text-red-500 hover:bg-red-500/5 transition-all rounded-xl text-slate-500"
                             >
                               <Trash2 size={14} />
@@ -1758,7 +1758,7 @@ export const LouisAiWorkflowsTab = () => {
               </div>
               <button 
                 type="button"
-                onClick={refetchInstances}
+                onClick={() => refetchInstances()}
                 className="px-4 py-2 bg-primary-dark hover:bg-primary-dark/80 border border-white/5 text-slate-300 font-black font-display uppercase tracking-wider text-[9px] rounded-xl transition-all cursor-pointer"
               >
                 {t('admin:workflows_tab.audit_trail_refresh', { defaultValue: 'Aktualisieren' })}
@@ -1789,7 +1789,7 @@ export const LouisAiWorkflowsTab = () => {
                     >
                       {/* Accordion Row Header */}
                       <div 
-                        onClick={() => setExpandedInstanceId(isExpanded ? null : inst.id_uuid)}
+                        onClick={() => setExpandedInstanceId(isExpanded ? null : inst.id_uuid ?? null)}
                         className="p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 cursor-pointer select-none"
                       >
                         <div className="flex items-center gap-4">
@@ -1798,7 +1798,7 @@ export const LouisAiWorkflowsTab = () => {
                               {wfName}
                             </h5>
                             <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px] font-mono text-slate-500">
-                              <span>ID: {inst.id_uuid.substring(0, 8)}...</span>
+                              <span>ID: {(inst.id_uuid ?? '').substring(0, 8)}...</span>
                               <span>•</span>
                               <span>Unternehmer-Ident: {inst.tenant_id ? inst.tenant_id.substring(0, 8) : 'sys_tenant'}...</span>
                               <span>•</span>
@@ -1990,10 +1990,10 @@ export const LouisAiWorkflowsTab = () => {
                                           {log.mailing_status && (
                                             <span className="text-[8px] font-mono px-1.5 py-0.5 bg-accent-blue/10 text-accent-blue border border-accent-blue/20 rounded font-bold">{t('admin:workflows_tab.type_mail', { defaultValue: 'Mail' })}</span>
                                           )}
-                                          {log.label_status && (
+                                          {Boolean(log.label_status) && (
                                             <span className="text-[8px] font-mono px-1.5 py-0.5 bg-green-500/10 text-green-400 border border-green-500/20 rounded font-bold">{t('admin:workflows_tab.type_label', { defaultValue: 'Label' })}</span>
                                           )}
-                                          {log.note_status && (
+                                          {Boolean(log.note_status) && (
                                             <span className="text-[8px] font-mono px-1.5 py-0.5 bg-slate-500/10 text-slate-400 border border-white/5 rounded font-bold">{t('admin:workflows_tab.type_note', { defaultValue: 'Note' })}</span>
                                           )}
                                         </div>
@@ -2008,9 +2008,9 @@ export const LouisAiWorkflowsTab = () => {
                                         </p>
                                       )}
 
-                                      {log.outputs?.text && (
+                                      {Boolean(log.outputs?.text) && (
                                         <div className="bg-primary-dark/90 p-3.5 rounded-lg border border-white/5 mt-2 text-xs text-slate-300 font-normal leading-relaxed whitespace-pre-wrap shadow-inner font-mono">
-                                          {log.outputs.text}
+                                          {String(log.outputs?.text)}
                                         </div>
                                       )}
 
@@ -2019,14 +2019,14 @@ export const LouisAiWorkflowsTab = () => {
                                           📬 {log.mailing_status}
                                         </p>
                                       )}
-                                      {log.label_status && (
+                                      {Boolean(log.label_status) && (
                                         <p className="text-[10px] font-mono text-green-400 leading-tight bg-green-500/5 p-2 rounded border border-green-500/10">
-                                          🏷️ {log.label_status}
+                                          🏷️ {String(log.label_status)}
                                         </p>
                                       )}
-                                      {log.note_status && (
+                                      {Boolean(log.note_status) && (
                                         <p className="text-[10px] font-mono text-slate-400 leading-tight bg-white/5 p-2 rounded border border-white/5">
-                                          📝 {log.note_status}
+                                          📝 {String(log.note_status)}
                                         </p>
                                       )}
                                       
@@ -2310,7 +2310,7 @@ export const LouisAiWorkflowsTab = () => {
                 }
                 return raw as Array<{ tool: string; instruction: string }>;
               })()}
-              workflowName={dagEditorWorkflow.workflow_name}
+              workflowName={dagEditorWorkflow.workflow_name ?? ''}
               onSave={(dag) => {
  // Option A: Aus dem Formular → Graph nur in den Formular-State
                 // übernehmen (Speichern passiert mit dem Formular-Submit zusammen);
@@ -2324,7 +2324,7 @@ export const LouisAiWorkflowsTab = () => {
                 }
                 learnWorkflowMutation.mutate({
                   id_uuid: dagEditorWorkflow.id_uuid,
-                  workflow_name: dagEditorWorkflow.workflow_name,
+                  workflow_name: dagEditorWorkflow.workflow_name ?? '',
                   workflow_description: dagEditorWorkflow.workflow_description || '',
                   tool_chain_sequence: (() => {
                     const raw = dagEditorWorkflow.tool_chain_sequence;

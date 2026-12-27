@@ -36,7 +36,7 @@ export const CompanyProfile = ({ company }: CompanyProfileProps) => {
             )}
             <div className="flex items-center gap-2 text-slate-500 text-xs font-black uppercase tracking-widest">
                <Calendar size={14} className="text-accent-orange" />
-               {t('active_since')} {new Date(company.created_at_utc).getFullYear()}
+               {t('active_since')} {new Date(company.created_at_utc ?? '').getFullYear()}
             </div>
           </div>
         </div>
@@ -141,14 +141,14 @@ export const CompanyProfile = ({ company }: CompanyProfileProps) => {
           <div className="space-y-4">
             <div className="flex justify-between items-end text-sm">
               <span className="text-slate-400 font-bold uppercase tracking-widest text-[10px] font-display">{t('common:confidence_rating')}</span>
-              <span className={cn("text-2xl font-black font-mono tracking-tighter", company.ai_confidence_score > 0.8 ? "text-accent-blue" : "text-accent-orange")}>
-                {(company.ai_confidence_score * 100).toFixed(1)}%
+              <span className={cn("text-2xl font-black font-mono tracking-tighter", (company.ai_confidence_score ?? 0) > 0.8 ? "text-accent-blue" : "text-accent-orange")}>
+                {((company.ai_confidence_score ?? 0) * 100).toFixed(1)}%
               </span>
             </div>
             <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
               <div 
-                className={cn("h-full transition-all duration-1000", company.ai_confidence_score > 0.8 ? "bg-accent-blue" : "bg-accent-orange")}
-                style={{ width: `${company.ai_confidence_score * 100}%` }}
+                className={cn("h-full transition-all duration-1000", (company.ai_confidence_score ?? 0) > 0.8 ? "bg-accent-blue" : "bg-accent-orange")}
+                style={{ width: `${(company.ai_confidence_score ?? 0) * 100}%` }}
               />
             </div>
             <div className="flex justify-between items-center mt-6 pt-6 border-t border-white/5">
@@ -170,7 +170,7 @@ export const CompanyProfile = ({ company }: CompanyProfileProps) => {
           isOpen={isMailOpen} 
           onClose={() => setIsMailOpen(false)} 
           recipientEmail={company.email_address}
-          recipientName={company.full_legal_name}
+          recipientName={company.full_legal_name ?? ''}
           associatedType="companies"
           associatedId={company.id_uuid}
           associatedName={company.full_legal_name}

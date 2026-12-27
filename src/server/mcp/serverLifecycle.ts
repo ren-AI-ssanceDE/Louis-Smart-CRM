@@ -5,17 +5,29 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import type { ServerWithConfig } from "./sdkTransport.js";
+import { resolveSandboxedPath, type CredentialFileSpec } from "./oauthProvisioning.js";
 
 export interface PoolEntry<T> {
   handle: T;
   lastUsedAt: number;
   openedAt: number;
   isStdio: boolean;
+  /** Anzahl der tool/call-Aufrufe seit Session-Öffnung (für Call-basiertes Recycle). */
+  callCount?: number;
 }
 
-/** Recycle-Prüfung: idle_timeout_s (Default 300) und max_lifetime_s (Default 3600). */
+/**
+ * stdio-Sessions vergiften sich bei manchen Paketen (z. B. @cocal/google-calendar-mcp@2.8.1)
+ * nach einigen Calls: der Prozess hängt still (kein Socket, keine CPU). Workaround (admin-
+ * konfigurierbar via max_calls_s): Session nach N Calls recyceln (frischer Prozess = gesund).
+ * max_calls_s = NULL → kein Call-basiertes Recycle (nur idle/lifetime).
+ */
 export function shouldRecycle<T>(entry: PoolEntry<T>, server: ServerWithConfig, now: number): { recycle: boolean; reason?: string } {
   if (!entry.isStdio) return { recycle: false };
+  const maxCalls = server.max_calls_s ?? null;
+  if (maxCalls !== null && (entry.callCount ?? 0) >= maxCalls) {
+    return { recycle: true, reason: `max_calls_s (${maxCalls})` };
+  }
   const idleS = server.idle_timeout_s ?? 300;
   const maxS = server.max_lifetime_s ?? 3600;
   if (now - entry.lastUsedAt >= idleS * 1000) {
@@ -45,12 +57,15 @@ export function enforceStdioLimit<T>(pool: Map<string, PoolEntry<T>>, maxSession
   return toClose;
 }
 
-/** Die 8 OAuth-Temp-Datei-Pfade eines Servers (mcpDir + cwd, Z. 559-604 der Engine). */
+/** Die von der Provisionierung erzeugten OAuth-Temp-Datei-Pfade eines Servers.
+ * Nutzt dieselbe abgeleitete Pfadfunktion wie getEnrichedServerEnvAndHeaders
+ * (K14): mcpDir + resolveSandboxedPath über die konfigurierten credential_files. */
 export function oauthTempFilePaths(server: ServerWithConfig): string[] {
-  const mcpDir = path.join(os.tmpdir(), `mcp_server_${server.id_uuid}`);
-  const names = ["gcp-oauth.keys.json", "credentials.json", "token.json", "mcp-google-calendar-token.json"];
-  const cwd = process.cwd();
-  return [...names.map((n) => path.join(mcpDir, n)), ...names.map((n) => path.join(cwd, n))];
+  const uidPart = typeof process.getuid === "function" ? String(process.getuid()) : "app";
+  const mcpDir = path.join(os.tmpdir(), `louis-mcp-${uidPart}`, `mcp_server_${server.id_uuid}`);
+  const credentialFiles = server.credential_files as CredentialFileSpec[] | null | undefined;
+  if (!credentialFiles || credentialFiles.length === 0) return [];
+  return credentialFiles.map((spec) => resolveSandboxedPath(mcpDir, spec.path));
 }
 
 /** Temp-Dateien beim Recycle/Shutdown löschen (nur die bekannten Namen, best-effort). */

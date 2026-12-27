@@ -35,7 +35,7 @@ export function compareInvoiceNumbers(a: string, b: string): number {
 }
 
 export interface DueDateInvoiceProps {
-  payment_status: string;
+  payment_status?: string;
   metadata?: string | Record<string, unknown> | null;
   due_date?: string | null;
   issue_date?: string | null;

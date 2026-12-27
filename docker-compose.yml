@@ -47,11 +47,16 @@ services:
       # Gemini Large Language Model Integration Key
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
 
-      # Secret-Verschlüsselungs-Key (AES-256-GCM) — Deployment-Secret,
-      # NICHT User-konfigurierbar (Regel 12: keine hardcoded Secrets; Key gehört in die Env)
+      # Secret-Verschlüsselungs-Key (AES-256-GCM) — wird automatisch generiert und im
+      # Volume /app/secrets persistiert. LOUIS_SECRET_KEY ist ein optionaler Override.
       - LOUIS_SECRET_KEY=${LOUIS_SECRET_KEY:-}
+      # Gemeinsamer Nachweis zwischen Anwendung und Telegram-Gate (leer = Endpunkt gesperrt)
+      - CRM_CONFIG_TOKEN=${CRM_CONFIG_TOKEN:-}
+      - LOUIS_SECRET_KEY_FILE=/app/secrets/louis-secret.key
       # Agent-Job-Scripte (S7/S11): persistent + versioniert im Repo-Ordner louis-scripts/
       - LOUIS_AI_SCRIPTS_DIR=/app/louis-scripts
+      # UI-Plugin-Verzeichnis (): Plugin-Dateien liegen im Host-Ordner ./plugins
+      - LOUIS_PLUGIN_DIR=/app/plugins
     depends_on:
       db:
         condition: service_healthy
@@ -62,11 +67,16 @@ services:
       - ./knowledge_data_vault:/app/knowledge_data_vault
       # Agent-Job-Scripte: persistent + versioniert (überlebt Rebuilds)
       - ./louis-scripts:/app/louis-scripts
+      # UI-Plugins (): Plugin-Dateien — Admin legt sie im Host-Ordner ./plugins ab
+      - ./plugins:/app/plugins
       # npx/npm-Cache: überlebt Rebuilds — sonst lädt jeder stdio-MCP-Server (Google etc.)
       # nach jedem Build seine Pakete neu (>5 min Kaltstart → Timeouts).
       # HOME=/app → npm nutzt /app/.npm; app:app-Rechte kommen aus dem Dockerfile (install -d),
       # damit das frisch angelegte Volume für den App-User beschreibbar ist.
       - npm_cache:/app/.npm
+      # Secret-Verschlüsselungs-Key: wird beim ersten Start automatisch generiert und hier
+      # persistiert (überlebt Rebuilds). app:app-Rechte aus dem Dockerfile (install -d).
+      - mcp_secret_key:/app/secrets
 
   telegram-bot-gate:
     build:
@@ -76,6 +86,7 @@ services:
     restart: unless-stopped
     environment:
       - CRM_CONFIG_API=http://app:3000/api/telegram/config
+      - CRM_CONFIG_TOKEN=${CRM_CONFIG_TOKEN:-}
       - MCP_SERVER_URL=http://app:3000/api/mcp/sse
       - GEMINI_API_KEY=${GEMINI_API_KEY}
     depends_on:
@@ -129,4 +140,6 @@ volumes:
   whisper_models:
     driver: local
   npm_cache:
+    driver: local
+  mcp_secret_key:
     driver: local

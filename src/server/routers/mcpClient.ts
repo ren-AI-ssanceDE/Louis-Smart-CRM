@@ -9,7 +9,6 @@ import {
   McpDiscoveredToolSchema,
   McpToolExecutionInputSchema,
   McpToolExecutionResultSchema,
-  mcpPresetDefinitionSchema,
   installMcpPresetInputSchema,
   initiateMcpOAuthInputSchema,
   McpApprovalRequestSchema,
@@ -29,10 +28,12 @@ import {
 } from "../mcp/chatProfiles.js";
 import { resolveRotatedSessionId } from "../ai/contextCompressor.js";
 import { McpExternalServer, McpDiscoveredTool } from "../../types.js";
-import { MCP_PRESETS_CATALOG, interpolatePresetConfig } from "../mcp/presets.js";
-import { buildOAuthAuthUrl } from "../mcp/oauthHandler.js";
+import { MCP_PRESETS_CATALOG, buildServerFromPreConfig, mcpPreConfigSchema } from "../mcp/presets.js";
+import { resolveOAuthMetadata, buildAuthorizationUrl, parseAuthorizationExtraParams } from "../mcp/oauthFlow.js";
+import { generateCodeVerifier, generateCodeChallenge, createOAuthState } from "../mcp/oauthDiscovery.js";
 import { normalizeAuthToken } from "../mcp/authTokenNormalize.js";
 import { encryptSecret } from "../mcp/secretCrypto.js";
+import { encryptEnvVarsSecrets } from "../secretStore.js";
 
 function normalizeServerRow(row: unknown): McpExternalServer {
   if (!row || typeof row !== "object") throw new Error("Server row not found");
@@ -145,6 +146,22 @@ function normalizeServerRow(row: unknown): McpExternalServer {
     cleaned.updated_at = nowIso;
   }
 
+  // 10. generische OAuth-/Provisionierungs-JSONB-Felder (string→array/object, defensiv)
+  for (const k of ["oauth_scopes", "credential_files"]) {
+    let v = cleaned[k];
+    if (typeof v === "string") {
+      try { v = JSON.parse(v); } catch { v = null; }
+    }
+    cleaned[k] = Array.isArray(v) ? v : null;
+  }
+  for (const k of ["token_env_map", "stdio_env", "oauth_authorization_extra_params"]) {
+    let v = cleaned[k];
+    if (typeof v === "string") {
+      try { v = JSON.parse(v); } catch { v = null; }
+    }
+    cleaned[k] = v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  }
+
   return cleaned as unknown as McpExternalServer;
 }
 
@@ -210,7 +227,7 @@ export const mcpClientRouter = router({
         transport_type: input.transport_type,
         endpoint_or_command: input.endpoint_or_command,
         command_args: input.command_args || [],
-        env_vars: input.env_vars || {},
+        env_vars: encryptEnvVarsSecrets(input.env_vars || {}),
         headers: input.headers || {},
         auth_type: input.auth_type || "none",
         // 2026-08-17: "Bearer " / "Basic "-Präfix beim Persistieren entfernen
@@ -235,7 +252,28 @@ export const mcpClientRouter = router({
         tools_include_json: input.tools_include_json ?? null,
         tools_exclude_json: input.tools_exclude_json ?? null,
         idle_timeout_s: input.idle_timeout_s ?? null,
-        max_lifetime_s: input.max_lifetime_s ?? null
+        max_lifetime_s: input.max_lifetime_s ?? null,
+        max_calls_s: input.max_calls_s ?? null,
+        // generische OAuth-/Provisionierungs-Felder (Secret verschlüsselt)
+        oauth_discovery_enabled: input.oauth_discovery_enabled ?? null,
+        oauth_issuer: input.oauth_issuer ?? null,
+        oauth_authorization_endpoint: input.oauth_authorization_endpoint ?? null,
+        oauth_token_endpoint: input.oauth_token_endpoint ?? null,
+        oauth_resource: input.oauth_resource ?? null,
+        oauth_scopes: input.oauth_scopes ?? null,
+        oauth_client_id: input.oauth_client_id ?? null,
+        oauth_client_secret_encrypted: encryptSecret(input.oauth_client_secret_encrypted),
+        oauth_client_auth_method: input.oauth_client_auth_method ?? null,
+        oauth_client_id_metadata_url: input.oauth_client_id_metadata_url ?? null,
+        oauth_use_pkce: input.oauth_use_pkce ?? null,
+        oauth_authorization_extra_params: input.oauth_authorization_extra_params ?? null,
+        token_env_map: input.token_env_map ?? null,
+        credential_files: input.credential_files ?? null,
+        home_mode: input.home_mode ?? null,
+        working_dir: input.working_dir ?? null,
+        mcp_protocol_version: input.mcp_protocol_version ?? null,
+        stdio_env: input.stdio_env ?? null,
+        refresh_skew_s: input.refresh_skew_s ?? null
       };
 
       if (isUsingFallback) {
@@ -250,9 +288,14 @@ export const mcpClientRouter = router({
             command_args, env_vars, headers, auth_type, auth_token_encrypted, is_active,
             protocol, keepalive_interval_s, connect_timeout_s, ssl_verify, client_cert, client_key,
             custom_headers, supports_parallel_tool_calls, trust, tools_include_json, tools_exclude_json,
-            idle_timeout_s, max_lifetime_s,
+            idle_timeout_s, max_lifetime_s, max_calls_s,
+            oauth_discovery_enabled, oauth_issuer, oauth_authorization_endpoint, oauth_token_endpoint,
+            oauth_resource, oauth_scopes, oauth_client_id, oauth_client_secret_encrypted,
+            oauth_client_auth_method, oauth_client_id_metadata_url, oauth_use_pkce, token_env_map,
+            credential_files, home_mode, working_dir, mcp_protocol_version, stdio_env, refresh_skew_s,
+            oauth_authorization_extra_params,
             health_status, created_at_utc, updated_at_utc
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, 'unknown', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, 'unknown', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
           RETURNING *`,
           [
             idUuid,
@@ -279,7 +322,27 @@ export const mcpClientRouter = router({
             newServer.tools_include_json ? JSON.stringify(newServer.tools_include_json) : null,
             newServer.tools_exclude_json ? JSON.stringify(newServer.tools_exclude_json) : null,
             newServer.idle_timeout_s,
-            newServer.max_lifetime_s
+            newServer.max_lifetime_s,
+            newServer.max_calls_s,
+            newServer.oauth_discovery_enabled,
+            newServer.oauth_issuer,
+            newServer.oauth_authorization_endpoint,
+            newServer.oauth_token_endpoint,
+            newServer.oauth_resource,
+            newServer.oauth_scopes ? JSON.stringify(newServer.oauth_scopes) : null,
+            newServer.oauth_client_id,
+            newServer.oauth_client_secret_encrypted,
+            newServer.oauth_client_auth_method,
+            newServer.oauth_client_id_metadata_url,
+            newServer.oauth_use_pkce,
+            newServer.token_env_map ? JSON.stringify(newServer.token_env_map) : null,
+            newServer.credential_files ? JSON.stringify(newServer.credential_files) : null,
+            newServer.home_mode,
+            newServer.working_dir,
+            newServer.mcp_protocol_version,
+            newServer.stdio_env ? JSON.stringify(newServer.stdio_env) : null,
+            newServer.refresh_skew_s,
+            newServer.oauth_authorization_extra_params ? JSON.stringify(newServer.oauth_authorization_extra_params) : null
           ]
         );
 
@@ -321,7 +384,10 @@ export const mcpClientRouter = router({
 
       for (const [key, val] of Object.entries(data)) {
         if (val !== undefined) {
-          if (["command_args", "env_vars", "headers"].includes(key)) {
+          if (key === "env_vars") {
+            updateFields.push(`${key} = $${paramIdx}`);
+            values.push(JSON.stringify(encryptEnvVarsSecrets(val as Record<string, string>)));
+          } else if (["command_args", "headers"].includes(key)) {
             updateFields.push(`${key} = $${paramIdx}`);
             values.push(JSON.stringify(val));
           } else if (key === "auth_token_encrypted") {
@@ -336,6 +402,14 @@ export const mcpClientRouter = router({
             // C.3: Array-Felder als JSONB serialisieren
             updateFields.push(`${key} = $${paramIdx}`);
             values.push(Array.isArray(val) ? JSON.stringify(val) : val);
+          } else if (key === "oauth_client_secret_encrypted") {
+            // OAuth-Client-Secret verschlüsselt speichern (wie auth_token)
+            updateFields.push(`${key} = $${paramIdx}`);
+            values.push(typeof val === "string" ? encryptSecret(val) : val);
+          } else if (["oauth_scopes", "token_env_map", "credential_files", "stdio_env", "oauth_authorization_extra_params"].includes(key)) {
+            // generische OAuth-/Provisionierungs-JSONB-Felder serialisieren
+            updateFields.push(`${key} = $${paramIdx}`);
+            values.push(val !== null ? JSON.stringify(val) : null);
           } else {
             updateFields.push(`${key} = $${paramIdx}`);
             values.push(val);
@@ -546,7 +620,7 @@ export const mcpClientRouter = router({
     }),
 
   getPresetsCatalog: protectedProcedure
-    .output(z.array(mcpPresetDefinitionSchema))
+    .output(z.array(mcpPreConfigSchema))
     .query(async () => {
       return MCP_PRESETS_CATALOG;
     }),
@@ -555,7 +629,7 @@ export const mcpClientRouter = router({
   listMcpApprovalRequests: adminProcedure
     .output(z.array(McpApprovalRequestSchema))
     .query(async ({ ctx }) => {
-      return listMcpApprovalRequests(ctx.tenantId);
+      return listMcpApprovalRequests(ctx.tenantId || "1");
     }),
 
   decideMcpApprovalRequest: adminProcedure
@@ -570,7 +644,7 @@ export const mcpClientRouter = router({
     .mutation(async ({ input, ctx }) => {
       const sessionUser = ctx.session?.user as { email?: string; id?: string } | undefined;
       const decidedBy = sessionUser?.email || sessionUser?.id || "admin";
-      const rec = await decideMcpApprovalRequest(input.id_uuid, input.decision, ctx.tenantId, decidedBy, input.comment);
+      const rec = await decideMcpApprovalRequest(input.id_uuid, input.decision, ctx.tenantId || "1", decidedBy, input.comment);
       if (!rec) {
         return { success: false, message: "Freigabe-Anfrage nicht gefunden oder bereits entschieden" };
       }
@@ -583,7 +657,7 @@ export const mcpClientRouter = router({
     .output(z.array(McpChatProfileSchema))
     .query(async ({ ctx }) => {
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "";
-      return listChatProfiles(ctx.tenantId, userId);
+      return listChatProfiles(ctx.tenantId || "1", userId);
     }),
 
   createChatProfile: protectedProcedure
@@ -601,7 +675,7 @@ export const mcpClientRouter = router({
         throw new TRPCError({ code: "FORBIDDEN", message: "Team-weite Chatprofile darf nur der Admin anlegen." });
       }
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "user";
-      return createChatProfile(ctx.tenantId, userId, input);
+      return createChatProfile(ctx.tenantId || "1", userId, input);
     }),
 
   updateChatProfile: protectedProcedure
@@ -609,7 +683,7 @@ export const mcpClientRouter = router({
     .output(McpChatProfileSchema.nullable())
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session?.user?.id || "admin";
-      return updateChatProfile(ctx.tenantId, input.id_uuid, userId, { description: input.description ?? undefined, tools: input.tools ?? undefined });
+      return updateChatProfile(ctx.tenantId || "1", input.id_uuid, userId, { description: input.description ?? undefined, tools: input.tools ?? undefined });
     }),
 
   deleteChatProfile: protectedProcedure
@@ -617,7 +691,7 @@ export const mcpClientRouter = router({
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "user";
-      const ok = await deleteChatProfile(ctx.tenantId, input.id_uuid, userId);
+      const ok = await deleteChatProfile(ctx.tenantId || "1", input.id_uuid, userId);
       if (!ok) throw new TRPCError({ code: "FORBIDDEN", message: "Profil nicht gefunden, ist das System-Profil oder gehört Ihnen nicht." });
       return { success: true };
     }),
@@ -626,7 +700,7 @@ export const mcpClientRouter = router({
     .input(z.object({ id_uuid: z.string().uuid() }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      return { success: await setDefaultChatProfile(ctx.tenantId, input.id_uuid) };
+      return { success: await setDefaultChatProfile(ctx.tenantId || "1", input.id_uuid) };
     }),
 
   switchSessionProfile: protectedProcedure
@@ -635,8 +709,8 @@ export const mcpClientRouter = router({
     .mutation(async ({ input, ctx }) => {
       // 2026-08-19: Nach Session-Rotation (Kompression) kennt die UI nur die ELTERN-ID —
       // ohne Auflösung findet der Server die Session nicht → stiller Fehler → „Switch geht nicht"
-      const resolved = await resolveRotatedSessionId(ctx.tenantId, input.session_id);
-      return switchSessionProfile(ctx.tenantId, resolved ?? input.session_id, input.profile_id);
+      const resolved = await resolveRotatedSessionId(ctx.tenantId || "1", input.session_id);
+      return switchSessionProfile(ctx.tenantId || "1", resolved ?? input.session_id, input.profile_id);
     }),
 
   setSessionToolOverride: protectedProcedure
@@ -644,15 +718,15 @@ export const mcpClientRouter = router({
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
       // 2026-08-19: Session-Rotation auflösen (siehe switchSessionProfile)
-      const resolved = await resolveRotatedSessionId(ctx.tenantId, input.session_id);
-      return { success: await setSessionToolOverride(ctx.tenantId, resolved ?? input.session_id, input.tools) };
+      const resolved = await resolveRotatedSessionId(ctx.tenantId || "1", input.session_id);
+      return { success: await setSessionToolOverride(ctx.tenantId || "1", resolved ?? input.session_id, input.tools) };
     }),
 
   getSessionProfileInfo: protectedProcedure
     .input(z.object({ session_id: z.string().uuid() }))
     .output(z.object({ profile_id: z.string().nullable(), override_tools: z.array(z.string()).nullable() }))
     .query(async ({ input, ctx }) => {
-      const info = await getSessionProfile(ctx.tenantId, input.session_id);
+      const info = await getSessionProfile(ctx.tenantId || "1", input.session_id);
       return { profile_id: info?.profileId || null, override_tools: info?.overrideTools || null };
     }),
 
@@ -666,40 +740,44 @@ export const mcpClientRouter = router({
         throw new Error(`MCP Preset with ID '${input.presetId}' not found`);
       }
 
-      const interpolated = interpolatePresetConfig(preset, input.fieldValues);
+      // S28: PRE-Config vollständig übernehmen — keine stillen Ergänzungen, keine
+      // Anbieter-Fallbacks (Bearer-Token kommt aus dem generischen Formularfeld auth_token).
+      const fields = buildServerFromPreConfig(preset, input.fieldValues || {});
       const serverId = uuidv4();
       const now = new Date().toISOString();
-
-      // Auth-Token aus den Preset-Feldern ableiten (2026-08-16): bearer/basic/api_key brauchen
-      // den Token (z. B. Obsidian Local REST API Key) — vorher wurde er nie gesetzt.
-      const fieldValues = input.fieldValues || {};
-      const authToken =
-        typeof fieldValues.auth_token === "string" && fieldValues.auth_token
-          ? fieldValues.auth_token
-          : (typeof fieldValues.OBSIDIAN_API_KEY === "string" && fieldValues.OBSIDIAN_API_KEY
-              ? fieldValues.OBSIDIAN_API_KEY
-              : typeof fieldValues.API_KEY === "string" && fieldValues.API_KEY
-                ? fieldValues.API_KEY
-                : null);
-
-      const envVarsWithPreset: Record<string, string> = {
-        ...(interpolated.env || {}),
-        __preset_id: preset.id
-      };
 
       const newServer: McpExternalServer = {
         id_uuid: serverId,
         tenant_id: tenantId,
         server_name: input.displayName,
         description: preset.description,
-        transport_type: preset.transportType,
-        endpoint_or_command: interpolated.url || interpolated.command || "npx",
-        command_args: interpolated.args || [],
-        env_vars: envVarsWithPreset,
-        headers: {},
-        auth_type: preset.authType === "oauth2" ? "oauth2" : (preset.authType === "api_key" || preset.authType === "bearer" || preset.authType === "basic") ? preset.authType : "none",
-        // 2026-08-17: "Bearer " / "Basic "-Präfix auch beim Preset-Install entfernen
-        auth_token_encrypted: normalizeAuthToken(authToken),
+        transport_type: fields.transport_type as McpExternalServer["transport_type"],
+        endpoint_or_command: fields.endpoint_or_command || (preset.transportType === "stdio" ? "npx" : ""),
+        command_args: fields.command_args,
+        // Vorbelegung bleibt rein; verschlüsselt wird beim Speichern.
+        env_vars: encryptEnvVarsSecrets(fields.env_vars),
+        headers: fields.headers,
+        auth_type: fields.auth_type as McpExternalServer["auth_type"],
+        auth_token_encrypted: encryptSecret(normalizeAuthToken(fields.auth_token ?? undefined)),
+        oauth_scopes: fields.oauth_scopes.length ? fields.oauth_scopes : null,
+        oauth_issuer: fields.oauth_issuer,
+        oauth_authorization_endpoint: fields.oauth_authorization_endpoint,
+        oauth_token_endpoint: fields.oauth_token_endpoint,
+        oauth_resource: fields.oauth_resource,
+        oauth_authorization_extra_params: fields.oauth_authorization_extra_params,
+        oauth_client_id: fields.oauth_client_id ?? null,
+        oauth_client_secret_encrypted: fields.oauth_client_secret ? encryptSecret(fields.oauth_client_secret) : null,
+        token_env_map: fields.token_env_map,
+        credential_files: fields.credential_files as unknown as Record<string, unknown>[] | null,
+        home_mode: fields.home_mode,
+        working_dir: fields.working_dir,
+        stdio_env: fields.stdio_env,
+        mcp_protocol_version: fields.mcp_protocol_version,
+        connect_timeout_s: fields.connect_timeout_s,
+        idle_timeout_s: fields.idle_timeout_s,
+        max_lifetime_s: fields.max_lifetime_s,
+        max_calls_s: fields.max_calls_s,
+        refresh_skew_s: fields.refresh_skew_s,
         is_active: true,
         health_status: "unknown",
         last_ping_at: null,
@@ -717,8 +795,16 @@ export const mcpClientRouter = router({
           `INSERT INTO sys_mcp_external_servers (
             id_uuid, tenant_id, server_name, description, transport_type, endpoint_or_command,
             command_args, env_vars, headers, auth_type, auth_token_encrypted, is_active,
-            health_status, created_at_utc, updated_at_utc
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'unknown', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            health_status, oauth_scopes, oauth_client_id, oauth_client_secret_encrypted,
+            token_env_map, credential_files, home_mode, working_dir, stdio_env, mcp_protocol_version,
+            connect_timeout_s, idle_timeout_s, max_lifetime_s, max_calls_s, refresh_skew_s,
+            oauth_issuer, oauth_authorization_endpoint, oauth_token_endpoint, oauth_resource,
+            oauth_authorization_extra_params,
+            created_at_utc, updated_at_utc
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'unknown',
+            $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
+            $27, $28, $29, $30, $31,
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
           [
             serverId,
             tenantId,
@@ -731,7 +817,26 @@ export const mcpClientRouter = router({
             JSON.stringify(newServer.headers),
             newServer.auth_type,
             newServer.auth_token_encrypted,
-            newServer.is_active
+            newServer.is_active,
+            newServer.oauth_scopes ? JSON.stringify(newServer.oauth_scopes) : null,
+            newServer.oauth_client_id,
+            newServer.oauth_client_secret_encrypted,
+            newServer.token_env_map ? JSON.stringify(newServer.token_env_map) : null,
+            newServer.credential_files ? JSON.stringify(newServer.credential_files) : null,
+            newServer.home_mode,
+            newServer.working_dir,
+            newServer.stdio_env ? JSON.stringify(newServer.stdio_env) : null,
+            newServer.mcp_protocol_version,
+            newServer.connect_timeout_s,
+            newServer.idle_timeout_s,
+            newServer.max_lifetime_s,
+            newServer.max_calls_s,
+            newServer.refresh_skew_s,
+            newServer.oauth_issuer,
+            newServer.oauth_authorization_endpoint,
+            newServer.oauth_token_endpoint,
+            newServer.oauth_resource,
+            newServer.oauth_authorization_extra_params ? JSON.stringify(newServer.oauth_authorization_extra_params) : null
           ]
         );
       }
@@ -750,42 +855,32 @@ export const mcpClientRouter = router({
     .output(z.object({ authUrl: z.string() }))
     .mutation(async ({ input, ctx }) => {
       const tenantId = ctx.tenantId || "1";
-      const { serverId, provider, redirectUri } = input;
+      const { serverId, redirectUri } = input;
 
-      let clientId = process.env.GOOGLE_CLIENT_ID || "";
-      let presetId: string | undefined = undefined;
-      if (isUsingFallback) {
-        const s = fallbackStore.mcp_external_servers?.find((srv) => srv.id_uuid === serverId);
-        if (s?.env_vars?.GOOGLE_CLIENT_ID) clientId = s.env_vars.GOOGLE_CLIENT_ID;
-        if (s?.env_vars?.__preset_id) presetId = s.env_vars.__preset_id;
-      } else {
-        const res = await pool.query(
-          `SELECT env_vars FROM sys_mcp_external_servers WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1')`,
-          [serverId, tenantId]
-        );
-        if (res.rows.length > 0) {
-          const envs = cleanDbRow(res.rows[0]).env_vars;
-          if (envs?.GOOGLE_CLIENT_ID) clientId = envs.GOOGLE_CLIENT_ID;
-          if (envs?.__preset_id) presetId = envs.__preset_id;
-        }
+      const server = await McpClientEngine.getServerById(serverId, tenantId);
+      if (!server) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Server nicht gefunden" });
+      }
+      const clientId = server.oauth_client_id ?? null;
+      if (!clientId) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Client-ID fehlt im Server-Datensatz" });
       }
 
-      // (2026-08-20): requiredScopes des Presets an den OAuth-Flow
-      // durchreichen — vorher fiel buildOAuthAuthUrl auf die readonly-Defaults
-      // zurück (kein gmail.send/gmail.modify → Senden/Labels unmöglich).
-      // Abwärtskompatibel: kein Preset/keine Scopes → bisheriges Verhalten.
-      let scopes: string[] = [];
-      if (presetId) {
-        const preset = MCP_PRESETS_CATALOG.find((p) => p.id === presetId);
-        if (preset?.requiredScopes && preset.requiredScopes.length > 0) {
-          scopes = preset.requiredScopes;
-        }
-      }
+      const metadata = await resolveOAuthMetadata(server);
+      const codeVerifier = generateCodeVerifier();
+      const codeChallenge = generateCodeChallenge(codeVerifier);
+      const state = createOAuthState({ tenantId, serverId, redirectUri, codeVerifier });
 
-      const stateObj = { tenantId, serverId, provider, redirectUri };
-      const state = Buffer.from(JSON.stringify(stateObj)).toString("base64");
-
-      const authUrl = buildOAuthAuthUrl(provider, clientId, redirectUri, state, scopes);
+      const extraParams = parseAuthorizationExtraParams(server.oauth_authorization_extra_params);
+      const authUrl = buildAuthorizationUrl({
+        metadata,
+        clientId,
+        redirectUri,
+        state,
+        scopes: server.oauth_scopes ?? undefined,
+        codeChallenge,
+        extraParams,
+      });
       return { authUrl };
     })
 });

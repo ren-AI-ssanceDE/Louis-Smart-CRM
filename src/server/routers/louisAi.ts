@@ -14,6 +14,9 @@ const mammoth = require("mammoth");
 import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure, adminProcedure } from "../trpc.js";
 import { resolveKanbanColumn } from "../ai/tools/crm.js";
+import { encryptSecret } from "../mcp/secretCrypto.js";
+import { resolveRecipientEmail, assertSendableRecipient } from "../ai/recipientResolver.js";
+import { buildRecipientLookup } from "../ai/recipientLookup.js";
 import { 
   pool, 
   isUsingFallback, 
@@ -66,6 +69,7 @@ import { generateContentSafe, generateContentUniversal } from "../ai/geminiHelpe
 import { generateEmbedding, getRagConfig, formatVectorForPostgres } from "../ai/embeddingHelper.js";
 import { forceManualIngest, unindexFileFromRag, isTextBasedFile, mimeTypeFromFilename, intelligentChunkAndProcess, ingestEmailToRag } from "../storage.js";
 import { ChatMessage, Company, Contact, Invoice, Offer, LouisAiConfig, CustomWorkflow, SmtpSettings, WorkflowExecutionLogEntry, KanbanCard } from "../../types.js";
+import { ProposedChangesZodSchema } from "../../types/inference.js";
 import { resolveMaxAttachmentBytes, resolveRejectUnauthorized, exceedsAttachmentLimit } from "../../lib/mailGuard.js";
 import { IWorkflowDAG } from "../../types/workflows.js";
 
@@ -335,7 +339,7 @@ export const louisAiRouter = router({
       subtask_max_parallel: z.number().nullable().optional(),
     }))
     .query(async ({ ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
 
       if (isUsingFallback) {
         const list = fallbackStore.louisAiConfig || [];
@@ -562,7 +566,7 @@ export const louisAiRouter = router({
     .input(LouisAiConfigSchema)
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const id = input.id_uuid || uuidv4();
 
       if (isUsingFallback) {
@@ -659,7 +663,7 @@ export const louisAiRouter = router({
           id,
           tenantId,
           input.provider_type,
-          input.api_key_secret,
+          encryptSecret(input.api_key_secret),
           input.base_url,
           input.model_name,
           input.temperature,
@@ -667,7 +671,7 @@ export const louisAiRouter = router({
           input.top_k,
           input.num_ctx,
           input.embedding_provider || 'ollama',
-          input.embedding_api_key_secret || '',
+          encryptSecret(input.embedding_api_key_secret || '') || '',
           input.embedding_base_url || '',
           input.embedding_model_name || 'nomic-embed-text',
           input.vector_dimensions || 1536,
@@ -764,7 +768,7 @@ export const louisAiRouter = router({
       })).optional()
     }))
     .query(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const days = input?.days ?? 14;
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -903,7 +907,7 @@ export const louisAiRouter = router({
       short_term_summary_text: z.string().optional()
     })))
     .query(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const limit = input?.limit ?? 100;
       const profileId = input?.profile_id ?? null;
       if (isUsingFallback) {
@@ -945,7 +949,7 @@ export const louisAiRouter = router({
       short_term_summary_text: z.string()
     }))
     .query(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       if (isUsingFallback) {
         const session = (fallbackStore.louisAiSessions || []).find((s) => s.id_uuid === input.sessionId && (s.tenant_id === tenantId || s.tenant_id === "1"));
         if (!session) throw new Error("Session nicht gefunden");
@@ -975,12 +979,12 @@ export const louisAiRouter = router({
     .input(z.object({ sessionId: z.string().min(1).max(64) }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
       if (isUsingFallback) {
         const idx = (fallbackStore.louisAiSessions || []).findIndex((s) => s.id_uuid === input.sessionId && (s.tenant_id === tenantId || s.tenant_id === "1"));
         if (idx === -1) throw new Error("Session nicht gefunden");
-        fallbackStore.louisAiSessions.splice(idx, 1);
+        (fallbackStore.louisAiSessions || []).splice(idx, 1);
         saveFallbackStore();
       } else {
         const res = await pool.query(
@@ -1008,7 +1012,7 @@ export const louisAiRouter = router({
     .output(z.object({
       replyText: z.string(),
       thoughtLog: z.array(z.string()).optional(),
-      proposedChanges: ProposedDiffSchema.or(z.array(z.record(z.string(), z.unknown()))).or(z.record(z.string(), z.unknown())).optional().nullable(),
+      proposedChanges: ProposedChangesZodSchema.nullable().optional(),
       sessionId: z.string(),
  // P2-D: verwendete Vault-Skills (aus Thought-Log-Zeile, optional)
       usedSkills: z.array(z.string()).optional(),
@@ -1016,10 +1020,10 @@ export const louisAiRouter = router({
       memoryRecallCount: z.number().optional(),
  // P0-B: Louis komprimiert gerade den Verlauf — Nachricht NICHT verarbeitet
       compressionInProgress: z.boolean().optional(),
-      metrics: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
+      metrics: z.object({ durationMs: z.number(), inputTokens: z.number(), outputTokens: z.number(), cachedTokens: z.number(), totalTokens: z.number() }).optional()
     }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
       let sessionId = input.sessionId || uuidv4();
       let history: ChatMessage[] = [];
@@ -1063,7 +1067,7 @@ export const louisAiRouter = router({
         if (!fallbackStore.louisAiSessions) {
           fallbackStore.louisAiSessions = [];
         }
-        const session = fallbackStore.louisAiSessions.find((s) => s.id_uuid === sessionId && s.tenant_id === tenantId);
+        const session = (fallbackStore.louisAiSessions || []).find((s) => s.id_uuid === sessionId && s.tenant_id === tenantId);
         if (session) {
           history = typeof session.conversation_history_json === 'string'
             ? JSON.parse(session.conversation_history_json)
@@ -1183,7 +1187,7 @@ export const louisAiRouter = router({
 
       // 2. Persist updated History & updated short-term summary
       if (isUsingFallback) {
-        const session = fallbackStore.louisAiSessions.find((s) => s.id_uuid === sessionId && s.tenant_id === tenantId);
+        const session = (fallbackStore.louisAiSessions || []).find((s) => s.id_uuid === sessionId && s.tenant_id === tenantId);
         if (session) {
           session.conversation_history_json = history;
           session.short_term_summary_text = updatedSummary;
@@ -1321,7 +1325,7 @@ export const louisAiRouter = router({
     .input(ProposedDiffSchema)
     .output(z.object({ success: z.boolean(), appliedId: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const actorIdentity = "ai_assistant";
       const appliedId = input.id_uuid || uuidv4();
       const action = input.action; // CREATE, UPDATE, DELETE
@@ -1333,142 +1337,33 @@ export const louisAiRouter = router({
         let recipient = String(pState.recipient_email_address || pState.recipient || pState.to || "").trim();
         const invoiceId = pState.invoice_id && pState.invoice_id !== 'null' ? String(pState.invoice_id).trim() : undefined;
 
+        // Empfänger-Auflösung zentral (): Rechnung → Kontakt → Firma.
+        // Kein Ausweichen auf fremde Kontakte, kein stilles Umleiten an den Absender.
         if (!recipient || !recipient.includes("@")) {
-          let resolvedEmail = "";
-
-          // 1. Try resolving via invoiceId first
-          if (invoiceId) {
-            if (isUsingFallback) {
-              const inv = fallbackStore.invoices?.find(i => i.id_uuid === invoiceId || i.invoice_number === invoiceId || i.invoice_number?.toLowerCase() === invoiceId.toLowerCase());
-              if (inv) {
-                const ct = fallbackStore.contacts?.find(c => c.id_uuid === inv.associated_contact_id) ||
-                           fallbackStore.contacts?.find(c => c.associated_company_id === inv.associated_company_id && (c.email_address || c.email_2));
-                const co = fallbackStore.companies?.find(c => c.id_uuid === inv.associated_company_id);
-                resolvedEmail = ct?.email_address || ct?.email_2 || co?.email_address || co?.email_2 || "";
-              }
-            } else {
-              try {
-                const invRes = await pool.query(
-                  `SELECT COALESCE(
-                     ct.email_address, ct.email_2, 
-                     ct_fallback.email_address, ct_fallback.email_2, 
-                     co.email_address, co.email_2,
-                     i.contact_email
-                   ) AS target_email
-                   FROM fiscal_billing_invoices i
-                   LEFT JOIN core_registry_companies co ON i.associated_company_id = co.id_uuid
-                   LEFT JOIN core_registry_contacts ct ON i.associated_contact_id = ct.id_uuid
-                   LEFT JOIN LATERAL (
-                     SELECT email_address, email_2 FROM core_registry_contacts
-                     WHERE (associated_company_id = i.associated_company_id OR id_uuid = i.associated_contact_id)
-                       AND (email_address IS NOT NULL AND email_address != '')
-                     LIMIT 1
-                   ) ct_fallback ON i.associated_company_id IS NOT NULL OR i.associated_contact_id IS NOT NULL
-                   WHERE (i.tenant_id = $1 OR i.tenant_id = '1') AND (i.id_uuid = $2 OR LOWER(i.invoice_number) = LOWER($2))
-                   LIMIT 1`,
-                  [tenantId, invoiceId]
-                );
-                if (invRes.rows.length > 0 && invRes.rows[0].target_email) {
-                  resolvedEmail = invRes.rows[0].target_email;
-                }
-              } catch (e) {
-                console.warn("[ApproveProposal] Recipient auto-resolve from invoice failed:", e);
-              }
-            }
+          const resolution = await resolveRecipientEmail({
+            recipientText: recipient,
+            invoiceId,
+            lookup: buildRecipientLookup(tenantId),
+          });
+          if (resolution.ok) {
+            recipient = resolution.email;
+          } else {
+            console.warn(`[ApproveProposal] Empfänger nicht eindeutig auflösbar (${resolution.error}) für "${resolution.detail}" — Versand abgebrochen.`);
+            throw new Error("Fehler: Der Empfänger konnte nicht eindeutig ermittelt werden. Bitte prüfen Sie die Empfängeradresse im Entwurf und geben Sie ihn erneut frei.");
           }
-
-          // 2. If recipient text exists (e.g. "Max Mustermann" or "Firma ACME"), search contacts/companies by name
-          if (!resolvedEmail && recipient.length > 0) {
-            if (isUsingFallback) {
-              const contact = fallbackStore.contacts?.find((c: Contact) => 
-                c.tenant_id === tenantId && (
-                  c.full_legal_name?.toLowerCase().includes(recipient.toLowerCase()) ||
-                  `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase().includes(recipient.toLowerCase())
-                )
-              );
-              if (contact && (contact.email_address || contact.email_2)) {
-                resolvedEmail = contact.email_address || contact.email_2 || "";
-              } else {
-                const company = fallbackStore.companies?.find((co: Company) => 
-                  co.tenant_id === tenantId && co.full_legal_name?.toLowerCase().includes(recipient.toLowerCase())
-                );
-                if (company && (company.email_address || company.email_2)) {
-                  resolvedEmail = company.email_address || company.email_2 || "";
-                }
-              }
-            } else {
-              try {
-                const contactRes = await pool.query(
-                  `SELECT COALESCE(ct.email_address, ct.email_2, co.email_address, co.email_2) AS target_email
-                   FROM core_registry_contacts ct
-                   LEFT JOIN core_registry_companies co ON ct.associated_company_id = co.id_uuid
-                   WHERE (ct.tenant_id = $1 OR ct.tenant_id = '1') AND (
-                     LOWER(ct.full_legal_name) LIKE LOWER($2) OR 
-                     LOWER(ct.first_name || ' ' || ct.last_name) LIKE LOWER($2)
-                   ) AND (ct.email_address IS NOT NULL OR ct.email_2 IS NOT NULL OR co.email_address IS NOT NULL OR co.email_2 IS NOT NULL)
-                   LIMIT 1`,
-                  [tenantId, `%${recipient}%`]
-                );
-                if (contactRes.rows.length > 0 && contactRes.rows[0].target_email) {
-                  resolvedEmail = contactRes.rows[0].target_email;
-                } else {
-                  const companyRes = await pool.query(
-                    `SELECT COALESCE(co.email_address, co.email_2, ct.email_address, ct.email_2) AS target_email
-                     FROM core_registry_companies co
-                     LEFT JOIN core_registry_contacts ct ON ct.associated_company_id = co.id_uuid
-                     WHERE (co.tenant_id = $1 OR co.tenant_id = '1') AND LOWER(co.full_legal_name) LIKE LOWER($2)
-                     AND (co.email_address IS NOT NULL OR co.email_2 IS NOT NULL OR ct.email_address IS NOT NULL OR ct.email_2 IS NOT NULL)
-                     LIMIT 1`,
-                    [tenantId, `%${recipient}%`]
-                  );
-                  if (companyRes.rows.length > 0 && companyRes.rows[0].target_email) {
-                    resolvedEmail = companyRes.rows[0].target_email;
-                  }
-                }
-              } catch (dbErr) {
-                console.warn("[ApproveProposal] Error resolving recipient email from DB:", dbErr);
-              }
-            }
-          }
-
-          // 3. Fallback to any company or contact email in the tenant
-          if (!resolvedEmail) {
-            if (isUsingFallback) {
-              const ct = fallbackStore.contacts?.find(c => c.tenant_id === tenantId && (c.email_address || c.email_2));
-              const co = fallbackStore.companies?.find(c => c.tenant_id === tenantId && (c.email_address || c.email_2));
-              resolvedEmail = ct?.email_address || ct?.email_2 || co?.email_address || co?.email_2 || "";
-            } else {
-              try {
-                const anyRes = await pool.query(
-                  `SELECT email_address FROM core_registry_contacts WHERE (tenant_id = $1 OR tenant_id = '1') AND email_address IS NOT NULL AND email_address != '' LIMIT 1`,
-                  [tenantId]
-                );
-                if (anyRes.rows.length > 0) resolvedEmail = anyRes.rows[0].email_address;
-                else {
-                  const anyCoRes = await pool.query(
-                    `SELECT email_address FROM core_registry_companies WHERE (tenant_id = $1 OR tenant_id = '1') AND email_address IS NOT NULL AND email_address != '' LIMIT 1`,
-                    [tenantId]
-                  );
-                  if (anyCoRes.rows.length > 0) resolvedEmail = anyCoRes.rows[0].email_address;
-                }
-              } catch (e) {
-                console.warn("[ApproveProposal] Fallback email query failed:", e);
-              }
-            }
-          }
-
-          const defaultUserEmail = ctx.session?.user?.email || "";
-          recipient = resolvedEmail || defaultUserEmail || (invoiceId ? "buchhaltung@kunden.de" : "kontakt@kunden.de");
         }
 
         if (!recipient || !recipient.includes("@")) {
           throw new Error("Fehler: Bitte geben Sie eine gültige E-Mail-Adresse als Empfänger an, bevor Sie diese E-Mail freigeben.");
         }
+
+        assertSendableRecipient(recipient);
+
         const subject = String(pState.email_subject_text || "").trim();
         const body = String(pState.email_body_content || "").trim();
 
         // Retrieve SMTP Settings
-        let smtp: SmtpSettings | undefined;
+        let smtp: SmtpSettings | null;
         if (isUsingFallback) {
           smtp = fallbackStore.smtpSettings;
         } else {
@@ -1502,17 +1397,18 @@ export const louisAiRouter = router({
             if (isUsingFallback) {
               const found = fallbackStore.invoices.find(i => i.id_uuid === invoiceId);
               if (found) {
-                invoice = { ...found };
-                if (invoice.associated_company_id) {
-                  const co = fallbackStore.companies.find(c => c.id_uuid === invoice.associated_company_id);
-                  invoice.entityType = "companies";
-                  invoice.entityId = co?.id_uuid;
-                  invoice.entityName = co?.full_legal_name;
-                } else if (invoice.associated_contact_id) {
-                  const ct = fallbackStore.contacts.find(c => c.id_uuid === invoice.associated_contact_id);
-                  invoice.entityType = "contacts";
-                  invoice.entityId = ct?.id_uuid;
-                  invoice.entityName = ct?.full_legal_name;
+                const inv = { ...found };
+                invoice = inv;
+                if (inv.associated_company_id) {
+                  const co = fallbackStore.companies.find(c => c.id_uuid === inv.associated_company_id);
+                  invoice!.entityType = "companies";
+                  invoice!.entityId = co?.id_uuid;
+                  invoice!.entityName = co?.full_legal_name;
+                } else if (inv.associated_contact_id) {
+                  const ct = fallbackStore.contacts.find(c => c.id_uuid === inv.associated_contact_id);
+                  invoice!.entityType = "contacts";
+                  invoice!.entityId = ct?.id_uuid;
+                  invoice!.entityName = ct?.full_legal_name;
                 }
               }
             } else {
@@ -1743,7 +1639,7 @@ export const louisAiRouter = router({
                 }
                 if (contact) {
                   const entityName = contact.full_legal_name || `${contact.first_name || ''} ${contact.last_name || ''}`.trim() || "Vault";
-                  const entityPath = getEntityStoragePath("contacts", contact.id_uuid, entityName, tenantId);
+                  const entityPath = getEntityStoragePath("contacts", contact.id_uuid ?? "", entityName, tenantId);
                   if (fs.existsSync(entityPath)) {
                     const filesInDir = fs.readdirSync(entityPath);
                     const matched = filesInDir.find(f => f.toLowerCase() === filename.toLowerCase()) ||
@@ -2031,7 +1927,7 @@ export const louisAiRouter = router({
               ? (pState.columns as string[])
               : ["offen", "In Bearbeitung", "Erledigt"];
             defaultCols.forEach((colTitle, idx) => {
-              fallbackStore.kanbanColumns.push({
+              (fallbackStore.kanbanColumns || []).push({
                 id_uuid: uuidv4(),
                 tenant_id: tenantId,
                 board_id: appliedId,
@@ -2134,7 +2030,7 @@ export const louisAiRouter = router({
             if (!boardId) {
               const defaultBoard = (fallbackStore.kanbanBoards || []).find(b => b.is_default && (b.tenant_id === tenantId || b.tenant_id === '1'))
                 || (fallbackStore.kanbanBoards || [])[0];
-              if (defaultBoard) boardId = defaultBoard.id_uuid;
+              if (defaultBoard && defaultBoard.id_uuid) boardId = defaultBoard.id_uuid;
             }
             let columnId = (pState.column_id as string) || (pState.column_id_uuid as string) || "";
             if (!columnId && boardId) {
@@ -2662,7 +2558,7 @@ export const louisAiRouter = router({
   getWorkflows: protectedProcedure
     .output(z.array(CustomWorkflowSchema))
     .query(async ({ ctx }) => {
-      const list = await getLearnedWorkflows(ctx.tenantId);
+      const list = await getLearnedWorkflows(ctx.tenantId ?? "1");
       // Zod-Output verlangt ISO-Strings — pg liefert Date-Objekte
       return list.map((w) => {
         const row = { ...w } as Record<string, unknown>;
@@ -2679,7 +2575,7 @@ export const louisAiRouter = router({
     .input(CustomWorkflowSchema)
     .output(CustomWorkflowSchema)
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
 
       // Resolve actual Admin identity instead of default "Demo User" / "ai_assistant"
       let actorIdentity = "Admin";
@@ -2751,7 +2647,7 @@ export const louisAiRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const success = await deleteWorkflow(tenantId, input.id_uuid);
       await logAuditEvent({
         tenantId,
@@ -2766,7 +2662,7 @@ export const louisAiRouter = router({
   getWorkflowInstancesLog: protectedProcedure
     .output(z.array(WorkflowInstanceFullSchema))
     .query(async ({ ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       if (isUsingFallback) {
         return (fallbackStore.workflowInstances || []).filter(i => i.tenant_id === tenantId);
       }
@@ -2797,12 +2693,12 @@ export const louisAiRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       if (isUsingFallback) {
         const idx = (fallbackStore.customWorkflows || []).findIndex(w => w.id_uuid === input.id_uuid && w.tenant_id === tenantId);
         if (idx !== -1) {
-          fallbackStore.customWorkflows[idx].trigger_type = input.trigger_type;
-          fallbackStore.customWorkflows[idx].trigger_config = input.trigger_config || {};
+          (fallbackStore.customWorkflows || [])[idx].trigger_type = input.trigger_type;
+          (fallbackStore.customWorkflows || [])[idx].trigger_config = input.trigger_config || {};
           saveFallbackStore();
           return { success: true };
         }
@@ -2823,8 +2719,8 @@ export const louisAiRouter = router({
         console.error("Postgres updateWorkflowTrigger failed, using fallback:", err);
         const idx = (fallbackStore.customWorkflows || []).findIndex(w => w.id_uuid === input.id_uuid && w.tenant_id === tenantId);
         if (idx !== -1) {
-          fallbackStore.customWorkflows[idx].trigger_type = input.trigger_type;
-          fallbackStore.customWorkflows[idx].trigger_config = input.trigger_config || {};
+          (fallbackStore.customWorkflows || [])[idx].trigger_type = input.trigger_type;
+          (fallbackStore.customWorkflows || [])[idx].trigger_config = input.trigger_config || {};
           saveFallbackStore();
           return { success: true };
         }
@@ -2840,11 +2736,11 @@ export const louisAiRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       if (isUsingFallback) {
         const idx = (fallbackStore.customWorkflows || []).findIndex(w => w.id_uuid === input.id_uuid && w.tenant_id === tenantId);
         if (idx !== -1) {
-          fallbackStore.customWorkflows[idx].is_active = input.is_active;
+          (fallbackStore.customWorkflows || [])[idx].is_active = input.is_active;
           saveFallbackStore();
           return { success: true };
         }
@@ -2864,7 +2760,7 @@ export const louisAiRouter = router({
         console.error("Postgres toggleWorkflowStatus failed, using fallback:", err);
         const idx = (fallbackStore.customWorkflows || []).findIndex(w => w.id_uuid === input.id_uuid && w.tenant_id === tenantId);
         if (idx !== -1) {
-          fallbackStore.customWorkflows[idx].is_active = input.is_active;
+          (fallbackStore.customWorkflows || [])[idx].is_active = input.is_active;
           saveFallbackStore();
           return { success: true };
         }
@@ -2879,7 +2775,7 @@ export const louisAiRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       let workflow: CustomWorkflow | null = null;
 
       if (isUsingFallback) {
@@ -2953,7 +2849,7 @@ export const louisAiRouter = router({
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       let inst: Record<string, unknown> | null = null;
 
       if (isUsingFallback) {
@@ -3113,7 +3009,7 @@ export const louisAiRouter = router({
       }))
     }))
     .query(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       let workflow: CustomWorkflow | null = null;
 
       if (isUsingFallback) {
@@ -3172,7 +3068,7 @@ export const louisAiRouter = router({
   getUserMemory: protectedProcedure
     .output(LouisAiUserMemoryFullSchema)
     .query(async ({ ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
 
       if (isUsingFallback) {
@@ -3222,7 +3118,7 @@ export const louisAiRouter = router({
     .input(UserMemorySchema)
     .output(z.object({ success: z.boolean(), id_uuid: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
 
       if (isUsingFallback) {
@@ -3230,10 +3126,7 @@ export const louisAiRouter = router({
           fallbackStore.louisAiUserMemory = [];
         }
         let memory = fallbackStore.louisAiUserMemory.find((m) => m.user_id === userId && m.tenant_id === tenantId);
-        if (memory) {
-          memory.response_preferences_text = input.response_preferences_text;
-          memory.updated_at_utc = new Date().toISOString();
-        } else {
+        if (!memory) {
           memory = {
             id_uuid: uuidv4(),
             tenant_id: tenantId,
@@ -3246,8 +3139,10 @@ export const louisAiRouter = router({
           };
           fallbackStore.louisAiUserMemory.push(memory);
         }
+        memory!.response_preferences_text = input.response_preferences_text;
+        memory!.updated_at_utc = new Date().toISOString();
         saveFallbackStore();
-        return { success: true, id_uuid: memory.id_uuid };
+        return { success: true, id_uuid: memory!.id_uuid };
       } else {
         const res = await pool.query(
           "SELECT id_uuid, frequently_used_tools_json, chat_notes_json FROM sys_louis_ai_user_memory WHERE user_id = $1 AND tenant_id = $2 LIMIT 1",
@@ -3291,7 +3186,7 @@ export const louisAiRouter = router({
     .input(SaveEntityNoteSchema)
     .output(z.object({ success: z.boolean(), noteId: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
       
       // Resolve actual Admin identity instead of default "Demo User"
@@ -3434,8 +3329,8 @@ ${input.content.trim()}
             };
             fallbackStore.louisAiUserMemory.push(memory);
           }
-          if (!memory.chat_notes_json) memory.chat_notes_json = [];
-          memory.chat_notes_json.push(userMemoryNote);
+          if (!memory!.chat_notes_json) memory!.chat_notes_json = [];
+          memory!.chat_notes_json.push(userMemoryNote);
           saveFallbackStore();
         } else {
           const memRes = await pool.query(
@@ -3514,7 +3409,7 @@ ${input.content.trim()}
       model_name: z.string(),
     }))
     .query(async ({ ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
 
       if (isUsingFallback) {
         const list = fallbackStore.textGeneratorConfig || [];
@@ -3562,7 +3457,7 @@ ${input.content.trim()}
     .input(TextGeneratorConfigSchema)
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const id = input.id_uuid || uuidv4();
 
       if (isUsingFallback) {
@@ -3627,7 +3522,7 @@ ${input.content.trim()}
     }))
     .output(z.object({ text: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
 
       // 1. Get configs
       let aiConfig: {
@@ -3652,8 +3547,8 @@ ${input.content.trim()}
               top_p: found.top_p,
               top_k: found.top_k,
               num_ctx: found.num_ctx,
-              api_key_secret: found.api_key_secret,
-              base_url: found.base_url
+              api_key_secret: found.api_key_secret ?? "",
+              base_url: found.base_url ?? ""
             };
           }
         } else {
@@ -3843,7 +3738,7 @@ ${input.content.trim()}
       error: z.string().optional().nullable()
     }))
     .query(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
 
       if (input.provider_type === 'gemini') {
         let apiKey = input.api_key_secret?.trim() || '';
@@ -4202,7 +4097,7 @@ ${input.content.trim()}
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
 
       // 1. Update in sys_louis_ai_user_memory (chat_notes_json)
@@ -4332,7 +4227,7 @@ ${input.content.trim()}
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
 
       // Resolve actual Admin identity instead of default "Demo User"
@@ -4500,7 +4395,7 @@ ${input.content.trim()}
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const userId = ctx.session?.user?.id || ctx.session?.user?.email || "human_user";
 
       // 1. Get user memory and locate note
@@ -4610,7 +4505,7 @@ ${input.content.trim()}
       chunkCount: z.number()
     })))
     .query(async ({ ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const KNOWLEDGE_ROOT = path.resolve(process.cwd(), "knowledge_data_vault", tenantId);
       
       try {
@@ -4679,7 +4574,7 @@ ${input.content.trim()}
     }))
     .output(z.object({ success: z.boolean(), message: z.string().optional() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const KNOWLEDGE_ROOT = path.resolve(process.cwd(), "knowledge_data_vault", tenantId);
       
       try {
@@ -4736,7 +4631,7 @@ ${input.content.trim()}
         };
 
         if (isUsingFallback || !pool) {
-          fallbackStore.louisAiKnowledgeMetadata.push(metadataRecord);
+          (fallbackStore.louisAiKnowledgeMetadata || []).push(metadataRecord);
         } else {
           await pool.query(
             `INSERT INTO sys_louis_ai_knowledge_metadata (id_uuid, tenant_id, file_name, file_size_bytes, mime_type, document_hash, created_at_utc, updated_at_utc)
@@ -4819,7 +4714,7 @@ ${input.content.trim()}
     .output(z.object({ success: z.boolean(), chunkCount: z.number() }))
     .mutation(async ({ input, ctx }) => {
       try {
-        const tenantId = ctx.tenantId;
+        const tenantId = ctx.tenantId ?? "1";
         const KNOWLEDGE_ROOT = path.resolve(process.cwd(), "knowledge_data_vault", tenantId);
         const filePath = path.join(KNOWLEDGE_ROOT, input.filename);
         
@@ -4847,7 +4742,7 @@ ${input.content.trim()}
     }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const KNOWLEDGE_ROOT = path.resolve(process.cwd(), "knowledge_data_vault", tenantId);
       
       try {
@@ -4918,7 +4813,7 @@ ${input.content.trim()}
     })))
     .query(async ({ ctx }) => {
       const { resolveSkillFiles } = await import("../ai/vaultStore.js");
-      const skills = await resolveSkillFiles(ctx.tenantId);
+      const skills = await resolveSkillFiles(ctx.tenantId ?? "1");
       return skills.map((s) => ({
         path: s.path,
         name: s.name,
@@ -4961,7 +4856,7 @@ ${input.content.trim()}
     .output(z.object({ success: z.boolean(), message: z.string(), pinned: z.boolean() }))
     .mutation(async ({ input, ctx }) => {
       const { vaultReadText, vaultWriteText } = await import("../ai/vaultStore.js");
-      const existing = await vaultReadText(ctx.tenantId, input.path);
+      const existing = await vaultReadText(ctx.tenantId ?? "1", input.path);
       if (!existing || !existing.content) {
         return { success: false, message: `Skill nicht lesbar: ${input.path}`, pinned: false };
       }
@@ -4992,9 +4887,9 @@ ${input.content.trim()}
         }
         updated = lines.join("\n");
       }
-      await vaultWriteText(ctx.tenantId, input.path, updated);
+      await vaultWriteText(ctx.tenantId ?? "1", input.path, updated);
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: "VAULT_SKILL_UPDATED",
         entityType: "vault_skill",
         eventDetails: `Admin ${input.pinned ? "pinnte" : "entpinnte"} Skill: ${input.path}`,
@@ -5009,9 +4904,9 @@ ${input.content.trim()}
     .output(z.object({ success: z.boolean(), message: z.string() }))
     .mutation(async ({ input, ctx }) => {
       const { vaultDeleteText } = await import("../ai/vaultStore.js");
-      await vaultDeleteText(ctx.tenantId, input.path);
+      await vaultDeleteText(ctx.tenantId ?? "1", input.path);
       await logAuditEvent({
-        tenantId: ctx.tenantId,
+        tenantId: ctx.tenantId ?? "1",
         eventType: "VAULT_SKILL_DELETED",
         entityType: "vault_skill",
         eventDetails: `Admin löschte Skill: ${input.path}`,
@@ -5034,7 +4929,7 @@ ${input.content.trim()}
       created_at_utc: z.string()
     })))
     .query(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       const status = input?.status ?? "pending";
       if (isUsingFallback || !pool) {
         return (fallbackStore.skillSuggestions || [])
@@ -5137,7 +5032,7 @@ ${input.content.trim()}
     .input(z.object({ id_uuid: z.string().min(1) }))
     .output(z.object({ success: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       if (isUsingFallback || !pool) {
         const s = (fallbackStore.skillSuggestions || []).find((x) => x.id_uuid === input.id_uuid && (x.tenant_id === tenantId || x.tenant_id === "1"));
         if (!s) return { success: false };
@@ -5155,9 +5050,9 @@ ${input.content.trim()}
  // P2-A: Skill-Suggestion übernehmen → save_skill-Freigabe-Vorschlag (proposedChanges)
   applySkillSuggestion: protectedProcedure
     .input(z.object({ id_uuid: z.string().min(1) }))
-    .output(z.object({ success: z.boolean(), message: z.string(), proposedChanges: z.record(z.string(), z.unknown()).nullable().optional() }))
+    .output(z.object({ success: z.boolean(), message: z.string(), proposedChanges: ProposedChangesZodSchema.nullable().optional() }))
     .mutation(async ({ ctx, input }) => {
-      const tenantId = ctx.tenantId;
+      const tenantId = ctx.tenantId ?? "1";
       let suggestion: {
         id_uuid: string; workflow_name: string; workflow_description: string;
         skill_tags: string[]; skill_category?: string | null;
@@ -5190,7 +5085,7 @@ ${input.content.trim()}
       const content = suggestion.tool_chain_sequence.length > 0
         ? suggestion.tool_chain_sequence.map((t) => `### ${t.tool}\n${t.instruction}`).join("\n\n")
         : suggestion.workflow_description;
-      const proposedChanges = {
+      const proposedChanges: z.infer<typeof ProposedChangesZodSchema> = {
         entity_type: "vault_skill",
         action: "CREATE",
         proposed_state: {

@@ -1,6 +1,17 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { motion, AnimatePresence } from 'motion/react';
+import {
+  DndContext,
+  DragEndEvent,
+  PointerSensor,
+  TouchSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  rectIntersection
+} from '@dnd-kit/core';
+import { CSS } from '@dnd-kit/utilities';
 import { 
   KanbanSquare, 
   Plus, 
@@ -28,9 +39,331 @@ import {
 import { trpc } from '../lib/trpc';
 import { Dialog } from '../components/ui/Dialog';
 import { toast } from 'sonner';
-import { KanbanBoard, KanbanColumn, KanbanCard, KanbanBoardData } from '../types';
+import type { KanbanBoard, KanbanColumn, KanbanCard, KanbanBoardData, KanbanColumnWithCards } from '../types';
 
-export const Kanban: React.FC = () => {
+type CompanyRef = { id_uuid?: string; full_legal_name?: string | null };
+type ContactRef = { id_uuid?: string; first_name?: string | null; last_name?: string | null };
+
+interface KanbanCardProps {
+  card: KanbanCard;
+  colIdx: number;
+  columnCount: number;
+  isDoneColumn: boolean;
+  linkedCompanyName: string | null;
+  linkedContactName: string | null;
+  onMoveDirection: (card: KanbanCard, direction: 'left' | 'right') => void;
+  onEdit: (card: KanbanCard) => void;
+  onDelete: (cardId: string, title: string) => void;
+}
+
+function KanbanCard({ card, colIdx, columnCount, isDoneColumn, linkedCompanyName, linkedContactName, onMoveDirection, onEdit, onDelete }: KanbanCardProps) {
+  const { t } = useTranslation(['kanban', 'common']);
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: card.id_uuid,
+  });
+
+  const getPriorityBadgeClass = (priority: string | null) => {
+    switch (priority) {
+      case 'urgent': return 'bg-red-500/10 text-red-400 border-red-500/20';
+      case 'high': return 'bg-accent-orange/10 text-accent-orange border-accent-orange/20';
+      case 'medium': return 'bg-accent-blue/10 text-accent-blue border-accent-blue/20';
+      case 'low': return 'bg-slate-500/10 text-slate-400 border-slate-500/20';
+      default: return 'bg-slate-500/10 text-slate-400 border-slate-500/20';
+    }
+  };
+
+  const getPriorityLabel = (priority: string | null) => {
+    switch (priority) {
+      case 'urgent': return t('kanban:priority_urgent', { defaultValue: 'Dringend' });
+      case 'high': return t('kanban:priority_high', { defaultValue: 'Hoch' });
+      case 'medium': return t('kanban:priority_medium', { defaultValue: 'Mittel' });
+      case 'low': return t('kanban:priority_low', { defaultValue: 'Niedrig' });
+      default: return priority;
+    }
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      style={{ transform: CSS.Transform.toString(transform) }}
+      className={`bg-primary-dark border border-white/10 hover:border-accent-orange/50 rounded-xl p-4 shadow-lg cursor-grab active:cursor-grabbing group transition-all relative ${
+        isDragging ? 'opacity-40 border-dashed border-accent-orange' : ''
+      }`}
+    >
+      {/* Top Metadata: Priority & Actions */}
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${getPriorityBadgeClass(card.priority)}`}>
+          {getPriorityLabel(card.priority)}
+        </span>
+
+        {/* Quick Card Controls */}
+        <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-primary-dark/90 px-1 py-0.5 rounded-lg border border-white/10">
+          {colIdx > 0 && (
+            <button
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onMoveDirection(card, 'left'); }}
+              className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded"
+              title={t('kanban:move_left', { defaultValue: 'Nach links verschieben' })}
+            >
+              <ChevronLeft size={12} />
+            </button>
+          )}
+          {colIdx < columnCount - 1 && (
+            <button
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onMoveDirection(card, 'right'); }}
+              className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded"
+              title={t('kanban:move_right', { defaultValue: 'Nach rechts verschieben' })}
+            >
+              <ChevronRight size={12} />
+            </button>
+          )}
+          <button
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); onEdit(card); }}
+            className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded"
+            title={t('common:edit', { defaultValue: 'Bearbeiten' })}
+          >
+            <Edit3 size={12} />
+          </button>
+          <button
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); onDelete(card.id_uuid, card.title); }}
+            className="p-1 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded"
+            title={t('common:delete', { defaultValue: 'Löschen' })}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* Card Title & Description */}
+      <h4 className="font-bold text-sm text-white mb-1 leading-snug line-clamp-2">
+        {card.title}
+      </h4>
+      {card.description && (
+        <p className="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">
+          {card.description}
+        </p>
+      )}
+
+      {/* Labels / Tags */}
+      {card.labels && card.labels.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-3">
+          {card.labels.map((lbl) => (
+            <span key={lbl} className="text-[10px] font-bold px-2 py-0.5 bg-white/5 border border-white/10 text-slate-300 rounded-md">
+              #{lbl}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* CRM Links (Company & Contact) */}
+      {(linkedCompanyName || linkedContactName) && (
+        <div className="flex flex-wrap gap-2 mb-3 pt-2 border-t border-white/5">
+          {linkedCompanyName && (
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-accent-blue bg-accent-blue/10 px-2 py-0.5 rounded-md border border-accent-blue/20 truncate max-w-full">
+              <Building2 size={12} className="shrink-0" />
+              <span className="truncate">{linkedCompanyName}</span>
+            </div>
+          )}
+          {linkedContactName && (
+            <div className="flex items-center gap-1 text-[11px] font-semibold text-accent-orange bg-accent-orange/10 px-2 py-0.5 rounded-md border border-accent-orange/20 truncate max-w-full">
+              <Contact size={12} className="shrink-0" />
+              <span className="truncate">{linkedContactName}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Footer Info: Due Date & Assigned User */}
+      <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium pt-2 border-t border-white/5">
+        {card.due_date ? (
+          <div className={`flex items-center gap-1 font-bold ${
+            new Date(card.due_date) < new Date() && !isDoneColumn
+              ? 'text-red-400'
+              : 'text-slate-400'
+          }`}>
+            <Calendar size={12} />
+            <span>{new Date(card.due_date).toLocaleDateString('de-DE')}</span>
+          </div>
+        ) : (
+          <div />
+        )}
+
+        {card.assigned_user && (
+          <div className="flex items-center gap-1 text-slate-300 font-bold bg-white/5 px-2 py-0.5 rounded-full border border-white/10">
+            <User size={10} className="text-accent-orange" />
+            <span>{card.assigned_user}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface KanbanColumnProps {
+  col: KanbanColumnWithCards;
+  colIdx: number;
+  columnCount: number;
+  canDelete: boolean;
+  companies: CompanyRef[] | undefined;
+  contacts: ContactRef[] | undefined;
+  onMoveColumnDirection: (colIdx: number, direction: 'left' | 'right') => void;
+  onOpenNewCard: (columnId: string) => void;
+  onOpenEditColumn: (col: KanbanColumn) => void;
+  onDeleteColumn: (columnId: string, title: string) => void;
+  onMoveCardDirection: (card: KanbanCard, direction: 'left' | 'right') => void;
+  onEditCard: (card: KanbanCard) => void;
+  onDeleteCard: (cardId: string, title: string) => void;
+}
+
+function KanbanColumn({ col, colIdx, columnCount, canDelete, companies, contacts, onMoveColumnDirection, onOpenNewCard, onOpenEditColumn, onDeleteColumn, onMoveCardDirection, onEditCard, onDeleteCard }: KanbanColumnProps) {
+  const { t } = useTranslation(['kanban', 'common']);
+  const { setNodeRef, isOver } = useDroppable({ id: col.id_uuid });
+  const isDoneColumn = col.title.toLowerCase().includes('erledigt');
+
+  return (
+    <div
+      ref={setNodeRef}
+      id={`kanban-col-${col.id_uuid}`}
+      className={`w-[85vw] max-w-[340px] sm:w-80 shrink-0 snap-start bg-primary-light/40 border transition-all rounded-2xl flex flex-col max-h-[75vh] ${
+        isOver
+          ? 'border-accent-orange bg-accent-orange/5 shadow-[0_0_20px_rgba(255,103,22,0.15)]'
+          : 'border-white/5 hover:border-white/10'
+      }`}
+    >
+      {/* Column Header */}
+      <div className="p-3.5 sm:p-4 border-b border-white/5 flex items-center justify-between bg-primary-dark/40 rounded-t-2xl gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <div
+            className="w-3 h-3 rounded-full shadow-sm shrink-0"
+            style={{ backgroundColor: col.color_accent || '#64748b' }}
+          />
+          <h3
+            className="font-bold text-sm text-white tracking-wide truncate min-w-0"
+            title={col.title}
+          >
+            {col.title}
+          </h3>
+          <span className="text-xs font-mono font-bold px-2 py-0.5 bg-white/10 rounded-full text-slate-300 shrink-0">
+            {col.cards.length}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          {colIdx > 0 && (
+            <button
+              onClick={() => onMoveColumnDirection(colIdx, 'left')}
+              className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
+              title={t('kanban:move_column_left', { defaultValue: 'Spalte nach links verschieben' })}
+            >
+              <ChevronLeft size={14} />
+            </button>
+          )}
+          {colIdx < columnCount - 1 && (
+            <button
+              onClick={() => onMoveColumnDirection(colIdx, 'right')}
+              className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
+              title={t('kanban:move_column_right', { defaultValue: 'Spalte nach rechts verschieben' })}
+            >
+              <ChevronRight size={14} />
+            </button>
+          )}
+          <button
+            onClick={() => onOpenNewCard(col.id_uuid)}
+            className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
+            title={t('kanban:add_task', { defaultValue: 'Aufgabe hinzufügen' })}
+          >
+            <Plus size={16} />
+          </button>
+          <button
+            onClick={() => onOpenEditColumn(col)}
+            className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
+            title={t('kanban:edit_column', { defaultValue: 'Spalte bearbeiten' })}
+          >
+            <Edit3 size={14} />
+          </button>
+          {canDelete && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                onDeleteColumn(col.id_uuid, col.title);
+              }}
+              className="p-1 sm:p-1.5 hover:bg-red-500/20 text-slate-500 hover:text-red-400 rounded-lg transition-colors"
+              title={t('kanban:delete_column', { defaultValue: 'Spalte löschen' })}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Cards List in Column */}
+      <div className="p-3 overflow-y-auto space-y-3 flex-1 no-scrollbar">
+        {col.cards.length === 0 ? (
+          <div className="text-center py-10 border-2 border-dashed border-white/5 rounded-xl text-xs text-slate-600 font-bold select-none">
+            {t('kanban:no_tasks', { defaultValue: 'Keine Aufgaben' })}
+          </div>
+        ) : (
+          col.cards.map((card) => {
+            const linkedCompany = companies?.find(c => c.id_uuid === card.company_id_uuid);
+            const linkedContact = contacts?.find(c => c.id_uuid === card.contact_id_uuid);
+            return (
+              <KanbanCard
+                key={card.id_uuid}
+                card={card}
+                colIdx={colIdx}
+                columnCount={columnCount}
+                isDoneColumn={isDoneColumn}
+                linkedCompanyName={linkedCompany?.full_legal_name ?? null}
+                linkedContactName={linkedContact ? `${linkedContact.first_name ?? ''} ${linkedContact.last_name ?? ''}`.trim() || null : null}
+                onMoveDirection={onMoveCardDirection}
+                onEdit={onEditCard}
+                onDelete={onDeleteCard}
+              />
+            );
+          })
+        )}
+      </div>
+
+      {/* Column Footer: Quick Add Card */}
+      <div className="p-3 border-t border-white/5 bg-primary-dark/20 rounded-b-2xl">
+        <button
+          onClick={() => onOpenNewCard(col.id_uuid)}
+          className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition-all border border-white/5"
+        >
+          <Plus size={14} />
+          <span>{t('kanban:add_task', { defaultValue: 'Aufgabe hinzufügen' })}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Exportiert für Testbarkeit (112b P2): reine Ziel-Spalten-Aufloesung eines Drag&Drop.
+// Early-Return bei fehlendem Ziel; no-op bei Quelle == Ziel; sonst Ziel + new_position.
+export function computeCardMove(
+  boardDetails: { columns: Array<{ id_uuid: string; cards: Array<{ id_uuid: string }> }> } | undefined,
+  activeId: string,
+  overId: string | null
+): { card_id_uuid: string; target_column_id_uuid: string; new_position: number } | null {
+  if (!overId) return null;
+  const cardId = String(activeId);
+  const targetColumnId = String(overId);
+  const sourceCol = boardDetails?.columns.find((c) => c.cards.some((card) => card.id_uuid === cardId));
+  if (sourceCol && sourceCol.id_uuid === targetColumnId) return null;
+  const targetCol = boardDetails?.columns.find((c) => c.id_uuid === targetColumnId);
+  return {
+    card_id_uuid: cardId,
+    target_column_id_uuid: targetColumnId,
+    new_position: targetCol ? targetCol.cards.length : 0,
+  };
+}
+
+// von aussen angesprungenes Board bzw. angesprungene Karte.
+type OpenRecord = { board?: string; card?: string; seq: number };
+
+export const Kanban: React.FC<{ openRecord?: OpenRecord }> = ({ openRecord }) => {
   const { t } = useTranslation(['kanban', 'common']);
   const utils = trpc.useUtils();
 
@@ -74,10 +407,6 @@ export const Kanban: React.FC = () => {
   const [isCompanyDropdownOpen, setIsCompanyDropdownOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState('');
   const [isContactDropdownOpen, setIsContactDropdownOpen] = useState(false);
-
-  // Drag & Drop State
-  const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
-  const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
 
   // Delete Confirmation Modal State
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<{
@@ -469,6 +798,41 @@ export const Kanban: React.FC = () => {
     setIsCardModalOpen(true);
   };
 
+  // Board oeffnen — ueber die bereits geladene Uebersicht.
+  const boardGeoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.board || boardGeoeffnet.current === openRecord.seq) return;
+    const treffer = (boards ?? []).find((b) => b.id_uuid === openRecord.board);
+    if (treffer?.id_uuid) {
+      boardGeoeffnet.current = openRecord.seq;
+      setSelectedBoardId(treffer.id_uuid);
+      return;
+    }
+    if (!isLoadingBoards) {
+      boardGeoeffnet.current = openRecord.seq;
+      toast.error(t('common:record_not_found'));
+    }
+  }, [openRecord?.seq, boards, isLoadingBoards]);
+
+  // Karte oeffnen — ueber die Board-Details, kein neuer Endpunkt.
+  const karteGeoeffnet = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (!openRecord?.card || karteGeoeffnet.current === openRecord.seq) return;
+    // Solange noch das vorherige Board geladen ist, nicht suchen (sonst falsche Meldung).
+    if (openRecord.board && activeBoardId !== openRecord.board) return;
+    if (isLoadingDetails || !boardDetails) return;
+    const karte = boardDetails.columns
+      .flatMap((spalte) => spalte.cards)
+      .find((k) => k.id_uuid === openRecord.card);
+    if (karte) {
+      karteGeoeffnet.current = openRecord.seq;
+      handleOpenEditCardModal(karte as KanbanCard);
+      return;
+    }
+    karteGeoeffnet.current = openRecord.seq;
+    toast.error(t('common:record_not_found'));
+  }, [openRecord?.seq, openRecord?.board, boardDetails, isLoadingDetails, activeBoardId]);
+
   const handleAddLabel = () => {
     const trimmed = labelInput.trim();
     if (trimmed && !cardLabels.includes(trimmed)) {
@@ -520,32 +884,25 @@ export const Kanban: React.FC = () => {
     }
   };
 
-  // Drag & Drop Handlers
-  const handleDragStart = (e: React.DragEvent, cardId: string) => {
-    e.dataTransfer.setData('text/plain', cardId);
-    e.dataTransfer.effectAllowed = 'move';
-    setDraggedCardId(cardId);
-  };
+  // Drag & Drop (@dnd-kit)
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 8 },
+    }),
+    useSensor(TouchSensor)
+  );
 
-  const handleDragOver = (e: React.DragEvent, columnId: string) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (dragOverColumnId !== columnId) {
-      setDragOverColumnId(columnId);
-    }
-  };
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over) return;
 
-  const handleDragLeave = () => {
-    setDragOverColumnId(null);
-  };
+    const cardId = String(active.id);
+    const targetColumnId = String(over.id);
 
-  const handleDrop = (e: React.DragEvent, targetColumnId: string) => {
-    e.preventDefault();
-    setDragOverColumnId(null);
-    const cardId = e.dataTransfer.getData('text/plain') || draggedCardId;
-    if (!cardId) return;
+    // Quelle == Ziel → no-op (kein unnötiger Write)
+    const sourceCol = boardDetails?.columns.find(c => c.cards.some(card => card.id_uuid === cardId));
+    if (sourceCol && sourceCol.id_uuid === targetColumnId) return;
 
-    // Calculate new position
     const targetCol = boardDetails?.columns.find(c => c.id_uuid === targetColumnId);
     const newPos = targetCol ? targetCol.cards.length : 0;
 
@@ -554,7 +911,6 @@ export const Kanban: React.FC = () => {
       target_column_id_uuid: targetColumnId,
       new_position: newPos
     });
-    setDraggedCardId(null);
   };
 
   // Quick move card left or right
@@ -572,26 +928,6 @@ export const Kanban: React.FC = () => {
       target_column_id_uuid: targetCol.id_uuid,
       new_position: targetCol.cards.length
     });
-  };
-
-  const getPriorityBadgeClass = (priority: string) => {
-    switch (priority) {
-      case 'urgent': return 'bg-red-500/10 text-red-400 border-red-500/20';
-      case 'high': return 'bg-accent-orange/10 text-accent-orange border-accent-orange/20';
-      case 'medium': return 'bg-accent-blue/10 text-accent-blue border-accent-blue/20';
-      case 'low': return 'bg-slate-500/10 text-slate-400 border-slate-500/20';
-      default: return 'bg-slate-500/10 text-slate-400 border-slate-500/20';
-    }
-  };
-
-  const getPriorityLabel = (priority: string) => {
-    switch (priority) {
-      case 'urgent': return t('kanban:priority_urgent', { defaultValue: 'Dringend' });
-      case 'high': return t('kanban:priority_high', { defaultValue: 'Hoch' });
-      case 'medium': return t('kanban:priority_medium', { defaultValue: 'Mittel' });
-      case 'low': return t('kanban:priority_low', { defaultValue: 'Niedrig' });
-      default: return priority;
-    }
   };
 
   return (
@@ -871,271 +1207,40 @@ export const Kanban: React.FC = () => {
           )}
 
           {/* Kanban Board Columns Horizontal Scroll Canvas */}
-          <div 
+          <DndContext sensors={sensors} collisionDetection={rectIntersection} onDragEnd={handleDragEnd}>
+          <div
             ref={boardContainerRef}
             className="flex gap-4 sm:gap-6 overflow-x-auto pb-6 pt-2 kanban-scrollbar min-h-[550px] snap-x snap-mandatory scroll-smooth"
           >
             {filteredColumns.map((col, colIdx) => (
-              <div
+              <KanbanColumn
                 key={col.id_uuid}
-                id={`kanban-col-${col.id_uuid}`}
-                onDragOver={(e) => handleDragOver(e, col.id_uuid)}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, col.id_uuid)}
-                className={`w-[85vw] max-w-[340px] sm:w-80 shrink-0 snap-start bg-primary-light/40 border transition-all rounded-2xl flex flex-col max-h-[75vh] ${
-                  dragOverColumnId === col.id_uuid 
-                    ? 'border-accent-orange bg-accent-orange/5 shadow-[0_0_20px_rgba(255,103,22,0.15)]' 
-                    : 'border-white/5 hover:border-white/10'
-                }`}
-              >
-                {/* Column Header */}
-                <div className="p-3.5 sm:p-4 border-b border-white/5 flex items-center justify-between bg-primary-dark/40 rounded-t-2xl gap-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-                    <div
-                      className="w-3 h-3 rounded-full shadow-sm shrink-0"
-                      style={{ backgroundColor: col.color_accent || '#64748b' }}
-                    />
-                    <h3 
-                      className="font-bold text-sm text-white tracking-wide truncate min-w-0"
-                      title={col.title}
-                    >
-                      {col.title}
-                    </h3>
-                    <span className="text-xs font-mono font-bold px-2 py-0.5 bg-white/10 rounded-full text-slate-300 shrink-0">
-                      {col.cards.length}
-                    </span>
-                  </div>
+                col={col}
+                colIdx={colIdx}
+                columnCount={filteredColumns.length}
+                canDelete={boardDetails.columns.length > 1}
+                companies={companies}
+                contacts={contacts}
+                onMoveColumnDirection={handleMoveColumnDirection}
+                onOpenNewCard={handleOpenNewCardModal}
+                onOpenEditColumn={handleOpenEditColumnModal}
+                onDeleteColumn={(columnId, title) => setConfirmDeleteTarget({ type: 'column', id: columnId, title })}
+                onMoveCardDirection={handleMoveCardDirection}
+                onEditCard={handleOpenEditCardModal}
+                onDeleteCard={(cardId, title) => setConfirmDeleteTarget({ type: 'card', id: cardId, title })}
+              />
+            ))}
 
-                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-                    {colIdx > 0 && (
-                      <button
-                        onClick={() => handleMoveColumnDirection(colIdx, 'left')}
-                        className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
-                        title={t('kanban:move_column_left', { defaultValue: 'Spalte nach links verschieben' })}
-                      >
-                        <ChevronLeft size={14} />
-                      </button>
-                    )}
-                    {colIdx < filteredColumns.length - 1 && (
-                      <button
-                        onClick={() => handleMoveColumnDirection(colIdx, 'right')}
-                        className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
-                        title={t('kanban:move_column_right', { defaultValue: 'Spalte nach rechts verschieben' })}
-                      >
-                        <ChevronRight size={14} />
-                      </button>
-                    )}
-                    <button
-                      onClick={() => handleOpenNewCardModal(col.id_uuid)}
-                      className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
-                      title={t('kanban:add_task', { defaultValue: 'Aufgabe hinzufügen' })}
-                    >
-                      <Plus size={16} />
-                    </button>
-                    <button
-                      onClick={() => handleOpenEditColumnModal(col)}
-                      className="p-1 sm:p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors"
-                      title={t('kanban:edit_column', { defaultValue: 'Spalte bearbeiten' })}
-                    >
-                      <Edit3 size={14} />
-                    </button>
-                    {boardDetails.columns.length > 1 && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          e.preventDefault();
-                          if (col.id_uuid) {
-                            setConfirmDeleteTarget({
-                              type: 'column',
-                              id: col.id_uuid,
-                              title: col.title
-                            });
-                          }
-                        }}
-                        className="p-1 sm:p-1.5 hover:bg-red-500/20 text-slate-500 hover:text-red-400 rounded-lg transition-colors"
-                        title={t('kanban:delete_column', { defaultValue: 'Spalte löschen' })}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-              {/* Cards List in Column */}
-              <div className="p-3 overflow-y-auto space-y-3 flex-1 no-scrollbar">
-                {col.cards.length === 0 ? (
-                  <div className="text-center py-10 border-2 border-dashed border-white/5 rounded-xl text-xs text-slate-600 font-bold select-none">
-                    {t('kanban:no_tasks', { defaultValue: 'Keine Aufgaben' })}
-                  </div>
-                ) : (
-                  col.cards.map((card) => {
-                    const linkedCompany = companies?.find(c => c.id_uuid === card.company_id_uuid);
-                    const linkedContact = contacts?.find(c => c.id_uuid === card.contact_id_uuid);
-
-                    return (
-                      <motion.div
-                        key={card.id_uuid}
-                        layout
-                        draggable
-                        onDragStart={(e: React.DragEvent) => handleDragStart(e, card.id_uuid)}
-                        className={`bg-primary-dark border border-white/10 hover:border-accent-orange/50 rounded-xl p-4 shadow-lg cursor-grab active:cursor-grabbing group transition-all relative ${
-                          draggedCardId === card.id_uuid ? 'opacity-40 border-dashed border-accent-orange' : ''
-                        }`}
-                      >
-                        {/* Top Metadata: Priority & Actions */}
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${getPriorityBadgeClass(card.priority)}`}>
-                            {getPriorityLabel(card.priority)}
-                          </span>
-
-                          {/* Quick Card Controls */}
-                          <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-primary-dark/90 px-1 py-0.5 rounded-lg border border-white/10">
-                            {colIdx > 0 && (
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  e.preventDefault();
-                                  handleMoveCardDirection(card, 'left');
-                                }}
-                                className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded"
-                                title={t('kanban:move_left', { defaultValue: 'Nach links verschieben' })}
-                              >
-                                <ChevronLeft size={12} />
-                              </button>
-                            )}
-                            {colIdx < filteredColumns.length - 1 && (
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  e.preventDefault();
-                                  handleMoveCardDirection(card, 'right');
-                                }}
-                                className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded"
-                                title={t('kanban:move_right', { defaultValue: 'Nach rechts verschieben' })}
-                              >
-                                <ChevronRight size={12} />
-                              </button>
-                            )}
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                                handleOpenEditCardModal(card);
-                              }}
-                              className="p-1 text-slate-400 hover:text-white hover:bg-white/10 rounded"
-                              title={t('common:edit', { defaultValue: 'Bearbeiten' })}
-                            >
-                              <Edit3 size={12} />
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                                if (card.id_uuid) {
-                                  setConfirmDeleteTarget({
-                                    type: 'card',
-                                    id: card.id_uuid,
-                                    title: card.title
-                                  });
-                                }
-                              }}
-                              className="p-1 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded"
-                              title={t('common:delete', { defaultValue: 'Löschen' })}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Card Title & Description */}
-                        <h4 className="font-bold text-sm text-white mb-1 leading-snug line-clamp-2">
-                          {card.title}
-                        </h4>
-                        {card.description && (
-                          <p className="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">
-                            {card.description}
-                          </p>
-                        )}
-
-                        {/* Labels / Tags */}
-                        {card.labels && card.labels.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mb-3">
-                            {card.labels.map((lbl) => (
-                              <span key={lbl} className="text-[10px] font-bold px-2 py-0.5 bg-white/5 border border-white/10 text-slate-300 rounded-md">
-                                #{lbl}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* CRM Links (Company & Contact) */}
-                        {(linkedCompany || linkedContact) && (
-                          <div className="flex flex-wrap gap-2 mb-3 pt-2 border-t border-white/5">
-                            {linkedCompany && (
-                              <div className="flex items-center gap-1 text-[11px] font-semibold text-accent-blue bg-accent-blue/10 px-2 py-0.5 rounded-md border border-accent-blue/20 truncate max-w-full">
-                                <Building2 size={12} className="shrink-0" />
-                                <span className="truncate">{linkedCompany.full_legal_name}</span>
-                              </div>
-                            )}
-                            {linkedContact && (
-                              <div className="flex items-center gap-1 text-[11px] font-semibold text-accent-orange bg-accent-orange/10 px-2 py-0.5 rounded-md border border-accent-orange/20 truncate max-w-full">
-                                <Contact size={12} className="shrink-0" />
-                                <span className="truncate">{linkedContact.first_name} {linkedContact.last_name}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Footer Info: Due Date & Assigned User */}
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium pt-2 border-t border-white/5">
-                          {card.due_date ? (
-                            <div className={`flex items-center gap-1 font-bold ${
-                              new Date(card.due_date) < new Date() && !col.title.toLowerCase().includes('erledigt')
-                                ? 'text-red-400' 
-                                : 'text-slate-400'
-                            }`}>
-                              <Calendar size={12} />
-                              <span>{new Date(card.due_date).toLocaleDateString('de-DE')}</span>
-                            </div>
-                          ) : (
-                            <div />
-                          )}
-
-                          {card.assigned_user && (
-                            <div className="flex items-center gap-1 text-slate-300 font-bold bg-white/5 px-2 py-0.5 rounded-full border border-white/10">
-                              <User size={10} className="text-accent-orange" />
-                              <span>{card.assigned_user}</span>
-                            </div>
-                          )}
-                        </div>
-                      </motion.div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Column Footer: Quick Add Card */}
-              <div className="p-3 border-t border-white/5 bg-primary-dark/20 rounded-b-2xl">
-                <button
-                  onClick={() => handleOpenNewCardModal(col.id_uuid)}
-                  className="w-full flex items-center justify-center gap-2 py-2 px-3 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition-all border border-white/5"
-                >
-                  <Plus size={14} />
-                  <span>{t('kanban:add_task', { defaultValue: 'Aufgabe hinzufügen' })}</span>
-                </button>
-              </div>
-            </div>
-          ))}
-
-          {/* Add Column Button */}
-          <button
-            onClick={handleOpenNewColumnModal}
-            className="w-[85vw] max-w-[340px] sm:w-80 shrink-0 snap-start h-24 border-2 border-dashed border-white/10 hover:border-accent-orange/50 bg-primary-light/10 hover:bg-accent-orange/5 rounded-2xl flex items-center justify-center gap-2 text-slate-400 hover:text-accent-orange font-bold text-sm transition-all"
-          >
-            <Plus size={20} />
-            <span>{t('kanban:add_column', { defaultValue: 'Spalte hinzufügen' })}</span>
-          </button>
-        </div>
+            {/* Add Column Button */}
+            <button
+              onClick={handleOpenNewColumnModal}
+              className="w-[85vw] max-w-[340px] sm:w-80 shrink-0 snap-start h-24 border-2 border-dashed border-white/10 hover:border-accent-orange/50 bg-primary-light/10 hover:bg-accent-orange/5 rounded-2xl flex items-center justify-center gap-2 text-slate-400 hover:text-accent-orange font-bold text-sm transition-all"
+            >
+              <Plus size={20} />
+              <span>{t('kanban:add_column', { defaultValue: 'Spalte hinzufügen' })}</span>
+            </button>
+          </div>
+          </DndContext>
       </div>
       )}
 
@@ -1483,7 +1588,7 @@ export const Kanban: React.FC = () => {
                               key={comp.id_uuid}
                               type="button"
                               onClick={() => {
-                                setCardCompanyId(comp.id_uuid);
+                                setCardCompanyId(comp.id_uuid ?? '');
                                 setIsCompanyDropdownOpen(false);
                                 setCompanySearch('');
                               }}
@@ -1574,7 +1679,7 @@ export const Kanban: React.FC = () => {
                               key={cnt.id_uuid}
                               type="button"
                               onClick={() => {
-                                setCardContactId(cnt.id_uuid);
+                                setCardContactId(cnt.id_uuid ?? '');
                                 setIsContactDropdownOpen(false);
                                 setContactSearch('');
                               }}

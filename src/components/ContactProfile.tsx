@@ -180,13 +180,13 @@ export const ContactProfile = ({ contact }: ContactProfileProps) => {
             <div className="space-y-1">
               <div className="text-slate-500 font-black uppercase tracking-widest text-[9px] font-display">{t('sidebar:registry_date')}</div>
               <div className="text-white font-mono font-black tracking-tighter">
-                {new Date(contact.created_at_utc).toLocaleDateString()}
+                {new Date(contact.created_at_utc ?? '').toLocaleDateString()}
               </div>
             </div>
             <div className="space-y-1">
               <div className="text-slate-500 font-black uppercase tracking-widest text-[9px] font-display">{t('sidebar:ai_confidence')}</div>
               <div className="text-accent-blue font-black font-mono tracking-tighter text-2xl">
-                {(contact.ai_confidence_score * 100).toFixed(0)}%
+                {((contact.ai_confidence_score ?? 0) * 100).toFixed(0)}%
               </div>
             </div>
           </div>
@@ -199,7 +199,7 @@ export const ContactProfile = ({ contact }: ContactProfileProps) => {
           isOpen={isMailOpen} 
           onClose={() => setIsMailOpen(false)} 
           recipientEmail={contact.email_address}
-          recipientName={contact.full_legal_name}
+          recipientName={contact.full_legal_name ?? ''}
           associatedType="contacts"
           associatedId={contact.id_uuid}
           associatedName={contact.full_legal_name || `${contact.first_name || ''} ${contact.last_name}`.trim()}

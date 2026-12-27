@@ -1,6 +1,16 @@
 # Normalize line endings for text files
 * text=auto
 
+# Quellcode/Text-Dateien IMMER LF — verhindert CRLF/CRCRLF-Korruption und
+# .mjs-Shebang-Bruch unter core.autocrlf=true auf Windows
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+
 # Shell scripts MUST stay LF — CRLF breaks them in Linux containers
 *.sh text eol=lf
 docker-entrypoint.sh text eol=lf

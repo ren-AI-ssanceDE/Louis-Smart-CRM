@@ -14,10 +14,10 @@ if [ "$(id -u)" = '0' ]; then
     echo "[Entrypoint] Running as root. Ensuring correct permissions for persistent vaults..."
     
     # Ensure directories exist
-    mkdir -p /app/companies_data_vault /app/contacts_data_vault /app/knowledge_data_vault /app/uploads
+    mkdir -p /app/companies_data_vault /app/contacts_data_vault /app/knowledge_data_vault /app/uploads /app/plugins
     
     # Change ownership of persistent volume mounts to the non-root 'app' user
-    chown -R app:app /app/companies_data_vault /app/contacts_data_vault /app/knowledge_data_vault /app/uploads
+    chown -R app:app /app/companies_data_vault /app/contacts_data_vault /app/knowledge_data_vault /app/uploads /app/plugins
     
     echo "[Entrypoint] Permissions corrected. Handing over execution to 'app' user via gosu..."
     exec gosu app "$@"

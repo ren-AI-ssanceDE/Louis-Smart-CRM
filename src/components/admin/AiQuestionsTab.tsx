@@ -80,7 +80,7 @@ export function AiQuestionsTab() {
   const safePage = Math.min(page, pageCount - 1);
   const pageRows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
-  const applyFeedback = (msg: string | null) => {
+  const applyFeedback = (msg: "question_answered" | "question_deleted" | "question_error" | null) => {
     setFeedback(msg);
     if (msg) setTimeout(() => setFeedback(null), 4000);
   };

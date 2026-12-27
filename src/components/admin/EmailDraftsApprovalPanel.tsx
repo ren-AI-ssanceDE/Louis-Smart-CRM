@@ -145,7 +145,7 @@ export const EmailDraftsApprovalPanel: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-[9px] text-slate-500 font-mono mt-0.5">
-                        Draft ID: {draft.id_uuid.substring(0, 8)}... • {t('common:created')}: {new Date(draft.created_at_utc).toLocaleString()}
+                        Draft ID: {draft.id_uuid.substring(0, 8)}... • {t('common:created')}: {new Date(draft.created_at_utc ?? '').toLocaleString()}
                       </p>
                     </div>
                   </div>

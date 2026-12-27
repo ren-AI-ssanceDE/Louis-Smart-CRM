@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { MailDraftAttachment } from '../types';
+import { MailDraftAttachment, ProposedChanges, LouisAiMetrics } from '../types';
 import { trpc } from '../lib/trpc';
 // C.7 (Plan 2026-08-19): Chatprofil-Selektor + Tool-Panel im Chat-Header
 import { ChatProfileSelector } from '../components/chat/ChatProfileSelector';
@@ -44,20 +44,9 @@ interface Message {
   used_skills?: string[];
  // Phase 3 (#20): Anzahl der erinnerten Memory-Einträge (🧠-Feedback)
   memory_recall_count?: number;
-  proposed_changes?: {
-    entity_type: 'companies' | 'contacts' | 'invoices' | 'vault_skill' | 'emails' | 'offers' | 'note' | 'kanban_board' | 'kanban_column' | 'kanban_card';
-    action: 'CREATE' | 'UPDATE' | 'DELETE' | 'SEND' | 'MOVE';
-    id_uuid?: string;
-    proposed_state: Record<string, unknown>;
-    explanation_rational: string;
-  } | null;
+  proposed_changes?: ProposedChanges | null;
   timestamp_utc: string;
-  metrics?: {
-    durationMs: number;
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-  };
+  metrics?: LouisAiMetrics;
   attachments?: {
     fileName: string;
     isIndexedInKnowledgeBase: boolean;
@@ -243,7 +232,7 @@ export function LouisAi({ onClose }: { onClose?: () => void }) {
   // Profilgebundener Verlauf (2026-08-19): Der Verlauf zeigt nur Sessions des AKTIVEN
   // Chatprofils (eigene Session-DB pro Profil). Anker: Bindung der aktuellen
   // Session, sonst das Default-Profil (bzw. Main).
-  const sessionProfileQuery = trpc.getSessionProfileInfo.useQuery({ session_id: sessionId }, { enabled: !!sessionId });
+  const sessionProfileQuery = trpc.getSessionProfileInfo.useQuery({ session_id: sessionId ?? '' }, { enabled: !!sessionId });
   const chatProfilesQuery = trpc.listChatProfiles.useQuery(undefined, { enabled: !sessionId });
   // Verlauf-Anker (2026-08-20): 1. die UI-Auswahl (selectedProfileId), 2. die
   // Bindung der aktiven Session, 3. das Default-Profil (bzw. Main).
@@ -284,7 +273,7 @@ export function LouisAi({ onClose }: { onClose?: () => void }) {
       skillSuggestionsQuery.refetch();
       if (data.proposedChanges) {
         // Vorschlag direkt in den Freigabe-Flow übernehmen (proposedChanges)
-        handleApprove(data.proposedChanges as NonNullable<Message['proposed_changes']>);
+        handleApprove(data.proposedChanges);
       } else {
         toast.info(t('louis_copilot:skill_suggestion_applied', { defaultValue: "Skill-Vorschlag zur Freigabe vorbereitet." }));
       }
@@ -557,10 +546,10 @@ export function LouisAi({ onClose }: { onClose?: () => void }) {
 
       if (variables.entity_type === 'companies') {
         entity_type = 'company';
-        entity_id = data.appliedId || variables.id_uuid;
+        entity_id = (data.appliedId || variables.id_uuid) ?? undefined;
       } else if (variables.entity_type === 'contacts') {
         entity_type = 'contact';
-        entity_id = data.appliedId || variables.id_uuid;
+        entity_id = (data.appliedId || variables.id_uuid) ?? undefined;
       } else if (variables.entity_type === 'emails' && variables.proposed_state) {
         const pState = variables.proposed_state as { recipient_email_address?: string; recipient?: string; email_subject_text?: string; email_body_content?: string };
         const recipient = String(pState.recipient_email_address || pState.recipient || "").trim().toLowerCase();
@@ -727,7 +716,7 @@ export function LouisAi({ onClose }: { onClose?: () => void }) {
           thought_log: resultObj.thoughtLog,
           used_skills: resultObj.usedSkills,
           memory_recall_count: resultObj.memoryRecallCount,
-          proposed_changes: resultObj.proposedChanges,
+          proposed_changes: resultObj.proposedChanges ?? null,
           timestamp_utc: new Date().toISOString(),
           metrics: resultObj.metrics
         }
@@ -757,7 +746,7 @@ export function LouisAi({ onClose }: { onClose?: () => void }) {
       entity_type: proposal.entity_type,
       action: proposal.action,
       id_uuid: proposal.id_uuid,
-      proposed_state: proposal.proposed_state,
+      proposed_state: proposal.proposed_state ?? {},
       explanation_rational: proposal.explanation_rational
     });
   };
@@ -1225,14 +1214,14 @@ export function LouisAi({ onClose }: { onClose?: () => void }) {
                     <ProposedChangeViewer
                       entityType={msg.proposed_changes.entity_type}
                       action={msg.proposed_changes.action}
-                      proposedState={msg.proposed_changes.proposed_state}
+                      proposedState={msg.proposed_changes.proposed_state ?? {}}
                     />
                   </div>
 
                   {/* Approve / Decline Buttons */}
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={() => handleApprove(msg.proposed_changes)}
+                      onClick={() => msg.proposed_changes && handleApprove(msg.proposed_changes)}
                       disabled={approveMutation.isPending}
                       className="flex-1 bg-gradient-to-tr from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-xs uppercase px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 shadow-lg hover:shadow-emerald-500/10 transition-all disabled:opacity-50"
                     >

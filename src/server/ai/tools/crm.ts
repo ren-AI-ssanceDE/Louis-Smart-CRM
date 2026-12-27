@@ -397,7 +397,7 @@ export async function executeCrmDataAnalyst(tenantId: string, query: string): Pr
                 (associatedCo.postal_code && fuzzyMatch(associatedCo.postal_code, term))
               )) ||
               (associatedCt && (
-                fuzzyMatch(associatedCt.full_legal_name, term) ||
+                fuzzyMatch(associatedCt.full_legal_name ?? '', term) ||
                 (associatedCt.city && fuzzyMatch(associatedCt.city, term)) ||
                 (associatedCt.street && fuzzyMatch(associatedCt.street, term)) ||
                 (associatedCt.postal_code && fuzzyMatch(associatedCt.postal_code, term))
@@ -426,7 +426,7 @@ export async function executeCrmDataAnalyst(tenantId: string, query: string): Pr
                 (associatedCo.postal_code && fuzzyMatch(associatedCo.postal_code, term))
               )) ||
               (associatedCt && (
-                fuzzyMatch(associatedCt.full_legal_name, term) ||
+                fuzzyMatch(associatedCt.full_legal_name ?? '', term) ||
                 (associatedCt.city && fuzzyMatch(associatedCt.city, term)) ||
                 (associatedCt.street && fuzzyMatch(associatedCt.street, term)) ||
                 (associatedCt.postal_code && fuzzyMatch(associatedCt.postal_code, term))
@@ -442,11 +442,11 @@ export async function executeCrmDataAnalyst(tenantId: string, query: string): Pr
       // Local Fallback Cascade: If strict scoring yields no results for contacts, invoices, or offers but we matched companies:
       if (matchContacts.length === 0 && matchCompanies.length > 0) {
         const companyIds = new Set(matchCompanies.map(c => c.id_uuid));
-        matchContacts = conts.filter(c => companyIds.has(c.associated_company_id));
+        matchContacts = conts.filter(c => companyIds.has(c.associated_company_id ?? undefined));
       }
       if (matchInvoices.length === 0 && matchCompanies.length > 0) {
         const companyIds = new Set(matchCompanies.map(c => c.id_uuid));
-        matchInvoices = invs.filter(i => companyIds.has(i.associated_company_id));
+        matchInvoices = invs.filter(i => companyIds.has(i.associated_company_id ?? undefined));
       }
       if (matchOffers.length === 0 && matchCompanies.length > 0) {
         const companyIds = new Set(matchCompanies.map(c => c.id_uuid));
@@ -1252,7 +1252,7 @@ export async function executeCreateDraftInvoice(
             c.tenant_id === tenantId && 
             c.full_legal_name?.toLowerCase().includes(companyIdInput.toLowerCase())
           );
-          if (matched) resolvedCompanyId = matched.id_uuid;
+          if (matched) resolvedCompanyId = matched.id_uuid ?? null;
         } else {
           const res = await pool.query(
             "SELECT id_uuid FROM core_registry_companies WHERE tenant_id = $1 AND LOWER(full_legal_name) LIKE LOWER($2) LIMIT 1",
@@ -1275,7 +1275,7 @@ export async function executeCreateDraftInvoice(
             (c.full_legal_name?.toLowerCase().includes(contactIdInput.toLowerCase()) ||
              `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase().includes(contactIdInput.toLowerCase()))
           );
-          if (matched) resolvedContactId = matched.id_uuid;
+          if (matched) resolvedContactId = matched.id_uuid ?? null;
         } else {
           const res = await pool.query(
             "SELECT id_uuid FROM core_registry_contacts WHERE tenant_id = $1 AND (LOWER(full_legal_name) LIKE LOWER($2) OR LOWER(CONCAT(first_name, ' ', last_name)) LIKE LOWER($2)) LIMIT 1",
@@ -1323,7 +1323,7 @@ export async function executeCreateDraftInvoice(
       unit_price: item.unit_price,
       vat_rate: item.vat_rate ?? 19,
       total_net: item.total_net ?? (item.quantity * item.unit_price),
-      unit_code: item.unit_code || "PCE"
+      unit_code: item.unit_code || "H87"
     }));
 
  // B3 : einheitlicher Draft-Flow — Chat-Pfad KEIN direkter
@@ -2124,7 +2124,7 @@ export async function executeCreateNoteDraft(
           id_uuid: noteId,
           tenant_id: tenantId,
           entity_type: entityTypeVal,
-          entity_id_uuid: entityIdVal,
+          entity_id_uuid: entityIdVal ?? '',
           note_text: noteText,
           priority: input.priority || "normal",
           created_by_identity: actor,
@@ -2274,7 +2274,7 @@ export async function executeUpdateNote(
     if (isUsingFallback) {
       const idx = (fallbackStore.aiNotes || []).findIndex((n) => n.id_uuid === noteId && (n.tenant_id === tenantId || n.tenant_id === "1"));
       if (idx === -1) throw new Error(`Notiz ${noteId} nicht gefunden.`);
-      fallbackStore.aiNotes[idx] = { ...fallbackStore.aiNotes[idx], ...updates };
+      (fallbackStore.aiNotes || [])[idx] = { ...(fallbackStore.aiNotes || [])[idx], ...updates };
       saveFallbackStore();
     } else {
       const setClause = Object.keys(updates).map((col, i) => `${col} = $${i + 1}`).join(", ");
@@ -2434,7 +2434,7 @@ export async function executeCreateDraftOffer(
         position: item.position,
         description: item.description ?? "",
         quantity: item.quantity,
-        unit_code: item.unit_code ?? "PCE",
+        unit_code: item.unit_code ?? "H87",
         unit_price: item.unit_price,
         vat_rate: item.vat_rate ?? 19,
         total_net: net,
@@ -2690,7 +2690,7 @@ export async function executeUpdateDraftOffer(
     if (isUsingFallback) {
       const idx = (fallbackStore.offers || []).findIndex(o => o.id_uuid === offerId && (o.tenant_id === tenantId || o.tenant_id === "1"));
       if (idx === -1) throw new Error(`Angebot ${offerId} nicht gefunden.`);
-      fallbackStore.offers[idx] = { ...fallbackStore.offers[idx], ...updates, updated_at_utc: new Date().toISOString() };
+      (fallbackStore.offers || [])[idx] = { ...(fallbackStore.offers || [])[idx], ...updates, updated_at_utc: new Date().toISOString() };
       saveFallbackStore();
     } else {
       const setClause = Object.keys(updates).map((col, i) => `${col} = $${i + 1}`).join(", ");
@@ -3380,7 +3380,7 @@ export async function executeCreateKanbanCard(
       }
     }
 
-    targetColumnId = await resolveKanbanColumn(tenantId, targetBoardId, targetColumnId, input.column_title);
+    targetColumnId = await resolveKanbanColumn(tenantId, targetBoardId ?? '', targetColumnId, input.column_title);
 
     const posRes = await pool.query(
       `SELECT COUNT(*) as count FROM kanban_cards WHERE column_id = $1 AND (tenant_id = $2 OR tenant_id = '1')`,

@@ -7,6 +7,8 @@ import { pool, isUsingFallback, fallbackStore, saveFallbackStore } from "../../d
 import { getEntityStoragePath } from "../../storage.js";
 import { Contact, Company, SmtpSettings, LouisAiConfig, MailDraft } from "../../../types.js";
 import { ToolResult, createToolSuccess, createToolError } from "./types.js";
+import { resolveRecipientEmail } from "../recipientResolver.js";
+import { buildRecipientLookup } from "../recipientLookup.js";
 
 interface Attachment {
   filename: string;
@@ -229,8 +231,9 @@ async function resolveAttachments(tenantId: string, recipient: string, attachmen
       c.email_address?.toLowerCase() === cleanRecipient.toLowerCase() && c.tenant_id === tenantId
     ) || null;
     if (contact && contact.associated_company_id) {
+      const companyId = contact.associated_company_id;
       company = fallbackStore.companies?.find((co: Company) => 
-        co.id_uuid === contact.associated_company_id && co.tenant_id === tenantId
+        co.id_uuid === companyId && co.tenant_id === tenantId
       ) || null;
     }
   } else {
@@ -299,7 +302,7 @@ async function resolveAttachments(tenantId: string, recipient: string, attachmen
     // 2. Try to find in Vaults if source is vault, or if not found yet in knowledge
     if (!foundFilename && (source === "vault" || typeof att === 'string')) {
       if (contact) {
-        const contactPath = getEntityStoragePath("contacts", contact.id_uuid, contact.full_legal_name, tenantId);
+        const contactPath = getEntityStoragePath("contacts", contact.id_uuid ?? '', contact.full_legal_name ?? '', tenantId);
         if (fs.existsSync(contactPath)) {
           const files = fs.readdirSync(contactPath);
           let matched = files.find(f => f.toLowerCase() === origFilename.toLowerCase());
@@ -316,7 +319,7 @@ async function resolveAttachments(tenantId: string, recipient: string, attachmen
       }
       
       if (!foundFilename && company) {
-        const companyPath = getEntityStoragePath("companies", company.id_uuid, company.full_legal_name, tenantId);
+        const companyPath = getEntityStoragePath("companies", company.id_uuid ?? '', company.full_legal_name ?? '', tenantId);
         if (fs.existsSync(companyPath)) {
           const files = fs.readdirSync(companyPath);
           let matched = files.find(f => f.toLowerCase() === origFilename.toLowerCase());
@@ -546,127 +549,22 @@ Antworte AUSSCHLIESSLICH im puren JSON-Format ohne Markdown-Blockierungen.`;
     let isDataComplete = true;
     let missingDataReason = "";
 
-    // Check if recipient is a valid email. If not or empty, resolve against Invoice/CRM
+    // Empfänger-Auflösung zentral (): Rechnung → Kontakt → Firma.
+    // Kein Ausweichen auf fremde Kontakte, kein Platzhalter-Empfänger.
     if (!recipient || !recipient.includes("@")) {
-      console.log(`[SMTP Helper] Recipient "${recipient}" is missing or not a valid email address. Resolving against Invoice / CRM registry...`);
-      let resolvedEmail = "";
-
-      // 1. If invoiceId is provided, lookup invoice & associated contact/company
-      if (invoiceId) {
-        if (isUsingFallback) {
-          const inv = fallbackStore.invoices?.find((i) => i.id_uuid === invoiceId || i.invoice_number === invoiceId || i.invoice_number?.toLowerCase() === invoiceId.toLowerCase());
-          if (inv) {
-            const contact = fallbackStore.contacts?.find((c) => c.id_uuid === inv.associated_contact_id) ||
-                            fallbackStore.contacts?.find((c) => c.associated_company_id === inv.associated_company_id && (c.email_address || c.email_2));
-            const company = fallbackStore.companies?.find((co) => co.id_uuid === inv.associated_company_id);
-            resolvedEmail = contact?.email_address || contact?.email_2 || company?.email_address || company?.email_2 || "";
-          }
-        } else {
-          try {
-            const invRes = await pool.query(
-              `SELECT 
-                 COALESCE(ct.email_address, ct.email_2, ct_fallback.email_address, ct_fallback.email_2, co.email_address, co.email_2, i.contact_email) AS target_email
-               FROM fiscal_billing_invoices i
-               LEFT JOIN core_registry_companies co ON i.associated_company_id = co.id_uuid
-               LEFT JOIN core_registry_contacts ct ON i.associated_contact_id = ct.id_uuid
-               LEFT JOIN LATERAL (
-                 SELECT email_address, email_2 FROM core_registry_contacts
-                 WHERE (associated_company_id = i.associated_company_id OR id_uuid = i.associated_contact_id)
-                   AND (email_address IS NOT NULL AND email_address != '')
-                 LIMIT 1
-               ) ct_fallback ON i.associated_company_id IS NOT NULL OR i.associated_contact_id IS NOT NULL
-               WHERE (i.tenant_id = $1 OR i.tenant_id = '1') AND (i.id_uuid = $2 OR LOWER(i.invoice_number) = LOWER($2))
-               LIMIT 1`,
-              [tenantId, invoiceId]
-            );
-            if (invRes.rows.length > 0 && invRes.rows[0].target_email) {
-              resolvedEmail = invRes.rows[0].target_email;
-            }
-          } catch (invErr) {
-            console.warn("[SMTP Helper] Error resolving recipient from invoice:", invErr);
-          }
-        }
-      }
-
-      // 2. If still empty, search contact/company by recipient text
-      if (!resolvedEmail && recipient.length > 0) {
-        if (isUsingFallback) {
-          const contact = fallbackStore.contacts?.find((c: Contact) => 
-            c.tenant_id === tenantId && (
-              c.full_legal_name?.toLowerCase().includes(recipient.toLowerCase()) ||
-              `${c.first_name || ''} ${c.last_name || ''}`.toLowerCase().includes(recipient.toLowerCase())
-            )
-          );
-          if (contact && (contact.email_address || contact.email_2)) {
-            resolvedEmail = contact.email_address || contact.email_2 || "";
-          } else {
-            const company = fallbackStore.companies?.find((co: Company) => 
-              co.tenant_id === tenantId && co.full_legal_name?.toLowerCase().includes(recipient.toLowerCase())
-            );
-            if (company && (company.email_address || company.email_2)) {
-              resolvedEmail = company.email_address || company.email_2 || "";
-            }
-          }
-        } else {
-          try {
-            const contactRes = await pool.query(
-              `SELECT COALESCE(ct.email_address, ct.email_2, co.email_address, co.email_2) AS target_email
-               FROM core_registry_contacts ct
-               LEFT JOIN core_registry_companies co ON ct.associated_company_id = co.id_uuid
-               WHERE (ct.tenant_id = $1 OR ct.tenant_id = '1') AND (
-                 LOWER(ct.full_legal_name) LIKE LOWER($2) OR 
-                 LOWER(ct.first_name || ' ' || ct.last_name) LIKE LOWER($2)
-               ) AND (ct.email_address IS NOT NULL OR ct.email_2 IS NOT NULL OR co.email_address IS NOT NULL OR co.email_2 IS NOT NULL)
-               LIMIT 1`,
-              [tenantId, `%${recipient}%`]
-            );
-            if (contactRes.rows.length > 0 && contactRes.rows[0].target_email) {
-              resolvedEmail = contactRes.rows[0].target_email;
-            } else {
-              const companyRes = await pool.query(
-                `SELECT COALESCE(co.email_address, co.email_2, ct.email_address, ct.email_2) AS target_email
-                 FROM core_registry_companies co
-                 LEFT JOIN core_registry_contacts ct ON ct.associated_company_id = co.id_uuid
-                 WHERE (co.tenant_id = $1 OR co.tenant_id = '1') AND LOWER(co.full_legal_name) LIKE LOWER($2)
-                 AND (co.email_address IS NOT NULL OR co.email_2 IS NOT NULL OR ct.email_address IS NOT NULL OR ct.email_2 IS NOT NULL)
-                 LIMIT 1`,
-                [tenantId, `%${recipient}%`]
-              );
-              if (companyRes.rows.length > 0 && companyRes.rows[0].target_email) {
-                resolvedEmail = companyRes.rows[0].target_email;
-              }
-            }
-          } catch (dbErr) {
-            console.warn("[SMTP Helper] Error resolving recipient email from DB:", dbErr);
-          }
-        }
-      }
-
-      // 3. Fallback to any company/contact email in tenant if still empty
-      if (!resolvedEmail) {
-        if (isUsingFallback) {
-          const ct = fallbackStore.contacts?.find(c => c.tenant_id === tenantId && (c.email_address || c.email_2));
-          const co = fallbackStore.companies?.find(c => c.tenant_id === tenantId && (c.email_address || c.email_2));
-          resolvedEmail = ct?.email_address || ct?.email_2 || co?.email_address || co?.email_2 || "";
-        } else {
-          try {
-            const anyRes = await pool.query(
-              `SELECT email_address FROM core_registry_contacts WHERE (tenant_id = $1 OR tenant_id = '1') AND email_address IS NOT NULL AND email_address != '' LIMIT 1`,
-              [tenantId]
-            );
-            if (anyRes.rows.length > 0) resolvedEmail = anyRes.rows[0].email_address;
-          } catch (anyErr) {
-            console.warn("[SMTP Helper] Fallback email query failed:", anyErr);
-          }
-        }
-      }
-
-      if (resolvedEmail && resolvedEmail.includes("@")) {
-        recipient = resolvedEmail;
+      console.log(`[SMTP Helper] Recipient "${recipient}" is not a valid email address. Resolving against invoice / CRM registry...`);
+      const resolution = await resolveRecipientEmail({
+        recipientText: recipient,
+        invoiceId,
+        lookup: buildRecipientLookup(tenantId),
+      });
+      if (resolution.ok) {
+        recipient = resolution.email;
       } else {
         isDataComplete = false;
         missingDataReason = "Empfänger-E-Mail-Adresse fehlt oder konnte nicht im CRM gefunden werden.";
-        recipient = invoiceId ? "buchhaltung@kunden.de" : "kontakt@kunden.de";
+        recipient = "";
+        console.warn(`[SMTP Helper] Recipient could not be resolved (${resolution.error}) for "${resolution.detail}" — no placeholder recipient applied.`);
       }
     }
 
@@ -771,9 +669,11 @@ Trage dort folgendes Objekt ein:
     const errMsg = err instanceof Error ? err.message : String(err);
     console.warn("[SMTP Helper] Error during email draft preparation, creating fallback draft in Dashboard:", errMsg);
     
-    // Save a draft to Dashboard so user can review and edit even if data was missing
+    // Save a draft to Dashboard so user can review and edit even if data was missing.
+    // Kein Platzhalter-Empfänger (): der Entwurf bleibt ohne Adresse, der Nutzer
+    // trägt sie im Dashboard ein — versendet wird erst nach Freigabe.
     const fallbackDraftId = uuidv4();
-    const fallbackRecipient = "kontakt@kunden.de";
+    const fallbackRecipient = "";
     const fallbackSubject = "Zahlungserinnerung";
     const fallbackBody = `Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie unsere Zahlungserinnerung.\n\n(Dieser Entwurf wurde im Dashboard angelegt, da Eingabedaten fehlten oder unvollständig waren.)`;
 

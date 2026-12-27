@@ -1,6 +1,9 @@
 import { pool, isUsingFallback, fallbackStore, saveFallbackStore, cleanDbRow } from '../db.js';
-import { McpOAuthTokenRecord } from '../../types.js';
+import { McpOAuthTokenRecord, McpExternalServer } from '../../types.js';
 import { encryptSecret, decryptSecret } from './secretCrypto.js';
+import { verifyOAuthState } from './oauthDiscovery.js';
+import { resolveOAuthMetadata, exchangeAuthorizationCode, refreshAccessToken } from './oauthFlow.js';
+import { isRefreshNeeded, runExclusive, refreshKey, hasValidRefreshToken } from './oauthRefresh.js';
 
 export async function saveMcpOAuthToken(
   tenantId: string,
@@ -89,6 +92,116 @@ export async function getMcpOAuthToken(
   };
 }
 
+async function loadOAuthServer(tenantId: string, serverId: string): Promise<McpExternalServer | null> {
+  if (isUsingFallback) {
+    return (
+      fallbackStore.mcp_external_servers?.find(
+        (s) => s.id_uuid === serverId && (s.tenant_id === tenantId || s.tenant_id === "1")
+      ) ?? null
+    );
+  }
+  const res = await pool.query(
+    `SELECT * FROM sys_mcp_external_servers WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1') LIMIT 1`,
+    [serverId, tenantId]
+  );
+  return res.rows.length > 0 ? (cleanDbRow(res.rows[0]) as McpExternalServer) : null;
+}
+
+function getClientCredentials(
+  server: McpExternalServer
+): { clientId: string | null; clientSecret: string | undefined } {
+  const clientId = server.oauth_client_id ?? null;
+  const clientSecret = server.oauth_client_secret_encrypted
+    ? decryptSecret(server.oauth_client_secret_encrypted) || undefined
+    : undefined;
+  return { clientId, clientSecret };
+}
+
+// S17: vor Token-Nutzung aktualisieren. Liefert einen gültigen Token zurück —
+// bei abgelaufenem/nötigem Refresh wird genau einmal (Single-Flight) erneuert.
+export interface OAuthTokenState {
+  token: McpOAuthTokenRecord | null;
+  reconnectRequired: boolean;
+}
+
+export async function getValidOAuthState(
+  tenantId: string,
+  serverId: string,
+  skewSeconds: number = 30
+): Promise<OAuthTokenState> {
+  const token = await getMcpOAuthToken(tenantId, serverId);
+  if (!token) return { token: null, reconnectRequired: false };
+  if (!isRefreshNeeded(token.expires_at, skewSeconds)) return { token, reconnectRequired: false };
+  // S19: abgelaufen und ohne Refresh-Token → klarer Zustand statt 401-Rauschen.
+  if (!hasValidRefreshToken(token)) return { token, reconnectRequired: true };
+
+  try {
+    const refreshed = await runExclusive(refreshKey(tenantId, serverId), () =>
+      refreshTokenForServer(tenantId, serverId, token)
+    );
+    return { token: refreshed, reconnectRequired: false };
+  } catch {
+    // S19: Refresh fehlgeschlagen → klarer Zustand statt 401-Rauschen.
+    return { token, reconnectRequired: true };
+  }
+}
+
+export async function getValidMcpOAuthToken(
+  tenantId: string,
+  serverId: string,
+  skewSeconds: number = 30
+): Promise<McpOAuthTokenRecord | null> {
+  return (await getValidOAuthState(tenantId, serverId, skewSeconds)).token;
+}
+
+// S17 (401-Retry): erzwingt einen Refresh unabhängig von der Ablauf-Entscheidung.
+// Wird nach einer 401-Antwort aufgerufen; ohne Refresh-Token bleibt der Bestand.
+export async function forceRefreshOAuthToken(
+  tenantId: string,
+  serverId: string
+): Promise<McpOAuthTokenRecord | null> {
+  const token = await getMcpOAuthToken(tenantId, serverId);
+  if (!token || !hasValidRefreshToken(token)) return token;
+  return runExclusive(refreshKey(tenantId, serverId), () =>
+    refreshTokenForServer(tenantId, serverId, token)
+  );
+}
+
+async function refreshTokenForServer(
+  tenantId: string,
+  serverId: string,
+  token: McpOAuthTokenRecord
+): Promise<McpOAuthTokenRecord> {
+  const refreshToken = token.refresh_token;
+  if (!refreshToken) return token;
+
+  const server = await loadOAuthServer(tenantId, serverId);
+  if (!server) return token;
+  const { clientId, clientSecret } = getClientCredentials(server);
+  if (!clientId) return token;
+
+  const metadata = await resolveOAuthMetadata(server);
+  const refreshed = await refreshAccessToken({
+    metadata,
+    refreshToken,
+    clientId,
+    clientSecret,
+    scopes: token.scopes ?? undefined,
+  });
+
+  const scopes = refreshed.scope ? refreshed.scope.split(" ") : (token.scopes ?? undefined);
+  await saveMcpOAuthToken(
+    tenantId,
+    serverId,
+    metadata.issuer,
+    refreshed.access_token,
+    refreshed.refresh_token,
+    refreshed.expires_in,
+    scopes
+  );
+  return (await getMcpOAuthToken(tenantId, serverId)) ?? token;
+}
+
 export async function deleteMcpOAuthToken(
   tenantId: string,
   serverId: string
@@ -108,158 +221,39 @@ export async function deleteMcpOAuthToken(
   );
 }
 
-function findEnvVal(obj: Record<string, unknown> | null | undefined, keys: string[]): string | undefined {
-  if (!obj || typeof obj !== 'object') return undefined;
-  for (const key of Object.keys(obj)) {
-    const kUpper = key.toUpperCase();
-    if (keys.some(k => k.toUpperCase() === kUpper)) {
-      const val = obj[key];
-      if (val && typeof val === 'string' && val.trim()) {
-        return val.trim();
-      }
-    }
-  }
-  return undefined;
-}
-
-export function buildOAuthAuthUrl(
-  provider: 'google' | 'github' | 'slack',
-  clientId: string,
-  redirectUri: string,
-  state: string,
-  scopes: string[] = []
-): string {
-  if (provider === 'google') {
-    const defaultScopes = scopes.length > 0 ? scopes : [
-      'https://www.googleapis.com/auth/calendar',
-      'https://www.googleapis.com/auth/gmail.readonly',
-      'https://www.googleapis.com/auth/drive.readonly',
-      'https://www.googleapis.com/auth/drive.file'
-    ];
-    return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent(defaultScopes.join(' '))}&access_type=offline&prompt=consent&state=${encodeURIComponent(state)}`;
-  } else if (provider === 'github') {
-    const defaultScopes = scopes.length > 0 ? scopes : ['repo', 'read:user', 'user:email'];
-    return `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(defaultScopes.join(' '))}&state=${encodeURIComponent(state)}`;
-  } else if (provider === 'slack') {
-    const defaultScopes = scopes.length > 0 ? scopes : ['chat:write', 'channels:read'];
-    return `https://slack.com/oauth/v2/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(defaultScopes.join(','))}&state=${encodeURIComponent(state)}`;
-  }
-  throw new Error(`Unsupported OAuth provider: ${provider}`);
-}
-
 export async function handleMcpOAuthCallback(
   code: string,
   stateRaw: string,
   redirectUri: string
 ): Promise<{ success: boolean; message?: string }> {
-  let stateObj: { tenantId?: string; serverId?: string; provider?: string; redirectUri?: string } = {};
-  try {
-    stateObj = JSON.parse(Buffer.from(stateRaw, 'base64').toString('utf8'));
-  } catch {
-    throw new Error('Ungültiger State-Parameter.');
-  }
+  const statePayload = verifyOAuthState(stateRaw);
+  const { tenantId = "1", serverId, codeVerifier } = statePayload;
+  const effectiveRedirectUri = statePayload.redirectUri || redirectUri;
 
-  const { tenantId = '1', serverId, provider, redirectUri: stateRedirectUri } = stateObj;
-  if (!serverId || !provider) {
-    throw new Error('Server-ID oder Provider fehlt im State.');
-  }
+  const server = await loadOAuthServer(tenantId, serverId);
+  if (!server) throw new Error("Server nicht gefunden");
+  const { clientId, clientSecret } = getClientCredentials(server);
+  if (!clientId) throw new Error("Client-ID fehlt im Server-Datensatz");
 
-  const effectiveRedirectUri = stateRedirectUri || redirectUri;
+  const metadata = await resolveOAuthMetadata(server);
+  const token = await exchangeAuthorizationCode({
+    metadata,
+    code,
+    redirectUri: effectiveRedirectUri,
+    clientId,
+    clientSecret,
+    codeVerifier,
+  });
 
-  // Retrieve client ID and client secret from server config
-  let clientId = process.env.GOOGLE_CLIENT_ID || '';
-  let clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
-
-  const idKeys = ['GOOGLE_CLIENT_ID', 'CLIENT_ID', 'SLACK_CLIENT_ID', 'GITHUB_CLIENT_ID', 'GDRIVE_CLIENT_ID'];
-  const secretKeys = ['GOOGLE_CLIENT_SECRET', 'CLIENT_SECRET', 'SLACK_CLIENT_SECRET', 'GITHUB_CLIENT_SECRET', 'GDRIVE_CLIENT_SECRET'];
-
-  if (isUsingFallback) {
-    const s = fallbackStore.mcp_external_servers?.find((srv) => srv.id_uuid === serverId);
-    if (s?.env_vars) {
-      clientId = findEnvVal(s.env_vars, idKeys) || clientId;
-      clientSecret = findEnvVal(s.env_vars, secretKeys) || clientSecret;
-    }
-  } else {
-    const res = await pool.query(
-      `SELECT env_vars FROM sys_mcp_external_servers WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1')`,
-      [serverId, tenantId]
-    );
-    if (res.rows.length > 0) {
-      const envs = cleanDbRow(res.rows[0]).env_vars;
-      if (envs) {
-        clientId = findEnvVal(envs, idKeys) || clientId;
-        clientSecret = findEnvVal(envs, secretKeys) || clientSecret;
-      }
-    }
-  }
-
-  let accessToken = '';
-  let refreshToken: string | undefined = undefined;
-  let expiresIn: number | undefined = undefined;
-  let scopes: string[] | undefined = undefined;
-
-  if (provider === 'google') {
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: effectiveRedirectUri,
-        grant_type: 'authorization_code'
-      })
-    });
-    const tokenData = await tokenRes.json();
-    if (!tokenRes.ok || tokenData.error) {
-      throw new Error(`Google OAuth Token Fehler: ${tokenData.error_description || tokenData.error || 'Unbekannt'}`);
-    }
-    accessToken = tokenData.access_token;
-    refreshToken = tokenData.refresh_token;
-    expiresIn = tokenData.expires_in;
-    if (tokenData.scope) scopes = tokenData.scope.split(' ');
-  } else if (provider === 'github') {
-    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
-        client_id: clientId,
-        client_secret: clientSecret,
-        code,
-        redirect_uri: effectiveRedirectUri
-      })
-    });
-    const tokenData = await tokenRes.json();
-    if (!tokenRes.ok || tokenData.error) {
-      throw new Error(`GitHub OAuth Token Fehler: ${tokenData.error_description || tokenData.error || 'Unbekannt'}`);
-    }
-    accessToken = tokenData.access_token;
-    if (tokenData.scope) scopes = tokenData.scope.split(',');
-  } else if (provider === 'slack') {
-    const tokenRes = await fetch('https://slack.com/api/oauth.v2.access', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: effectiveRedirectUri
-      })
-    });
-    const tokenData = await tokenRes.json();
-    if (!tokenData.ok) {
-      throw new Error(`Slack OAuth Token Fehler: ${tokenData.error || 'Unbekannt'}`);
-    }
-    accessToken = tokenData.access_token;
-  }
-
-  if (!accessToken) {
-    throw new Error('Kein Access Token empfangen.');
-  }
-
-  await saveMcpOAuthToken(tenantId, serverId, provider, accessToken, refreshToken, expiresIn, scopes);
+  const scopes = token.scope ? token.scope.split(" ") : (server.oauth_scopes ?? undefined);
+  await saveMcpOAuthToken(
+    tenantId,
+    serverId,
+    metadata.issuer,
+    token.access_token,
+    token.refresh_token,
+    token.expires_in,
+    scopes
+  );
   return { success: true };
 }

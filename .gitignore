@@ -26,6 +26,9 @@ contacts_data_vault/
 knowledge_data_vault/
 knowledge_vault/
 
+# UI-Plugin-Verzeichnis (): vom Admin installierte Plugin-Dateien — nie im Repo
+/plugins/
+
 # Uploaded user files (voice temp, chat attachments with extracted text sidecars)
 uploads/
 
@@ -39,9 +42,9 @@ docker-compose.yml.bak-20260816
 containers-before.txt
 ollama-inspect-before.json
 
-# Lokale Artefakte — nie committen (Stefan-Go 2026-08-21)
+# Lokale Artefakte — nie committen (Freigabe 2026-08-21)
 louis-smart-crm.rar
 .hermes/
 
-# Interne Dokumentation — nie in die öffentliche Kopie (Stefan 2026-08-21)
+# Interne Dokumentation — nie in die öffentliche Kopie (Betreiber 2026-08-21)
 AGENTS.md
