@@ -1,6 +1,6 @@
 # 📋 Vorlagen- & Template-Management
 
-> Vorlagen sind **wiederverwendbare Textbausteine** — einmal erstellen, überall nutzen, automatisch mit Kundendaten befüllen. Letzte Aktualisierung: August 2026.
+> Vorlagen sind **wiederverwendbare Textbausteine** — einmal erstellen, überall nutzen, automatisch mit Kundendaten befüllen. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

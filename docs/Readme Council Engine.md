@@ -1,6 +1,6 @@
 # 🧠 Council Engine — Multi-Model-Konsens
 
-> Die Council Engine ist ein **„KI-Expertenrat“**: Mehrere KI-Modelle (oder Rollen) diskutieren eine wichtige Frage und liefern Ihnen eine abgewogene Empfehlung. Letzte Aktualisierung: August 2026.
+> Die Council Engine ist ein **„KI-Expertenrat“**: Mehrere KI-Modelle (oder Rollen) diskutieren eine wichtige Frage und liefern Ihnen eine abgewogene Empfehlung. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

@@ -1,6 +1,6 @@
 # 🏗️ Systemarchitektur & Datenfluss
 
-> Dieses Dokument erklärt, wie **Louis Smart CRM** technisch aufgebaut ist — für Anwender vereinfacht, für Entwickler im Detail. Letzte Aktualisierung: August 2026.
+> Dieses Dokument erklärt, wie **Louis Smart CRM** technisch aufgebaut ist — für Anwender vereinfacht, für Entwickler im Detail. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

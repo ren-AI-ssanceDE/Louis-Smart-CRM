@@ -1,6 +1,6 @@
 # 🛠️ Tech-Stack & Entwicklungs-Richtlinien
 
-> Dieses Dokument beschreibt die Technologien, auf denen **Louis Smart CRM** aufbaut — für Anwender vereinfacht, für Entwickler im Detail inklusive Coding-Regeln. Letzte Aktualisierung: August 2026.
+> Dieses Dokument beschreibt die Technologien, auf denen **Louis Smart CRM** aufbaut — für Anwender vereinfacht, für Entwickler im Detail inklusive Coding-Regeln. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

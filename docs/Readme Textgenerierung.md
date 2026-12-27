@@ -1,6 +1,6 @@
 # 📝 KI-Textgenerierung & Dialogsteuerung
 
-> Louis kann für Sie **Briefe, E-Mails und Erinnerungen formulieren** — im gewünschten Ton, mit den richtigen Kundendaten, und Sie behalten die Endkontrolle. Letzte Aktualisierung: August 2026.
+> Louis kann für Sie **Briefe, E-Mails und Erinnerungen formulieren** — im gewünschten Ton, mit den richtigen Kundendaten, und Sie behalten die Endkontrolle. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

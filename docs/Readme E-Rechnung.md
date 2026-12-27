@@ -1,6 +1,6 @@
 # 🧾 E-Rechnungs-Engine (ZUGFeRD & Factur-X)
 
-> Die Rechnungs-Engine von Louis Smart CRM erstellt **gesetzlich konforme elektronische Rechnungen** — für Unternehmen und Behörden. Letzte Aktualisierung: August 2026.
+> Die Rechnungs-Engine von Louis Smart CRM erstellt **gesetzlich konforme elektronische Rechnungen** — für Unternehmen und Behörden. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

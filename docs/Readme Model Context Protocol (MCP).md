@@ -1,6 +1,6 @@
 # 🔌 Model Context Protocol (MCP) — CRM-Integration
 
-> MCP („Model Context Protocol“) ist ein offener Standard, mit dem KI-Programme **sicher mit anderen Programmen und Datenquellen** verbunden werden. Louis Smart CRM kann dabei beides sein: Anbieter **und** Nutzer. Letzte Aktualisierung: August 2026.
+> MCP („Model Context Protocol“) ist ein offener Standard, mit dem KI-Programme **sicher mit anderen Programmen und Datenquellen** verbunden werden. Louis Smart CRM kann dabei beides sein: Anbieter **und** Nutzer. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

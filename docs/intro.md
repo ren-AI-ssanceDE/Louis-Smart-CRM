@@ -1,6 +1,6 @@
 # 🤖 Louis Smart CRM — Einführung
 
-> **Status: produktionsreif** · Letzte Aktualisierung: August 2026
+> **Status: produktionsreif** · Letzte Aktualisierung: Dezember 2026
 
 ---
 

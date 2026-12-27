@@ -1,6 +1,6 @@
 # ⚙️ Workflows & Tool-Integration
 
-> Mit Workflows automatisieren Sie **wiederkehrende Abläufe** — ohne Programmierung. Sie bauen Prozesse aus Bausteinen zusammen, und Louis Smart CRM führt sie aus. Letzte Aktualisierung: August 2026.
+> Mit Workflows automatisieren Sie **wiederkehrende Abläufe** — ohne Programmierung. Sie bauen Prozesse aus Bausteinen zusammen, und Louis Smart CRM führt sie aus. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

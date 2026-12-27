@@ -1,6 +1,6 @@
 # 📄 Angebotsverwaltung (Offers)
 
-> Mit dem Angebotsmodul erstellen Sie **Angebote für Ihre Kunden** — professionell als PDF, mit KI-Unterstützung und nahtloser Überleitung zur Rechnung. Letzte Aktualisierung: August 2026.
+> Mit dem Angebotsmodul erstellen Sie **Angebote für Ihre Kunden** — professionell als PDF, mit KI-Unterstützung und nahtloser Überleitung zur Rechnung. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

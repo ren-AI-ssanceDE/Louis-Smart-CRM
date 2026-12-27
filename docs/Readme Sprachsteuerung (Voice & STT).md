@@ -1,6 +1,6 @@
 # 🎤 Sprachsteuerung (Voice & STT)
 
-> **Historie:** Dieses Dokument war ursprünglich ein Implementierungsplan („Whisper Voice Integration“, 18.06.2026). Die Integration ist **umgesetzt** — der Inhalt wurde auf den Ist-Stand (August 2026) aktualisiert.
+> **Historie:** Dieses Dokument war ursprünglich ein Implementierungsplan („Whisper Voice Integration“, 18.06.2026). Die Integration ist **umgesetzt** — der Inhalt wurde auf den Ist-Stand (Dezember 2026) aktualisiert.
 
 ---
 

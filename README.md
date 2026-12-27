@@ -22,6 +22,7 @@ Louis Smart CRM ist ein webbasiertes CRM mit eingebautem KI-Assistenten. Du arbe
 | **Angebote & Rechnungen** | Angebote erstellen und versenden, Rechnungen mit **ZUGFeRD/XRechnung** (e-Rechnung) als PDF/A-3 |
 | **Wissensdatenbank** | Dokumente hochladen — Louis durchsucht sie bei Fragen (RAG) |
 | **Workflows** | Automatisierungen: „Wenn eine Rechnung fällig wird, schreibe eine Mahnung" — visueller DAG-Editor |
+| **UI-Plugins** | Eigene Oberflächen und Funktionen direkt im CRM — per Beschreibung erzeugt oder als TypeScript-Datei eingebunden; erscheinen als eigene Seite, Dashboard-Kachel oder Admin-Tab |
 | **Admin-Bereich** | Einstellungen, MCP-Server, API-Schlüssel, Agent-Jobs, Governance-Regeln, Audit-Log |
 
 ### Start & Login

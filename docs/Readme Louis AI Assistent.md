@@ -1,6 +1,6 @@
 # 🤖 Louis AI Assistent — Der CRM Copilot
 
-> **Louis** ist der eingebaute KI-Assistent von Louis Smart CRM: Sie schreiben oder sprechen mit ihm in normaler Sprache — er erledigt Aufgaben im CRM und legt Ihnen alles zur Freigabe vor. Letzte Aktualisierung: August 2026.
+> **Louis** ist der eingebaute KI-Assistent von Louis Smart CRM: Sie schreiben oder sprechen mit ihm in normaler Sprache — er erledigt Aufgaben im CRM und legt Ihnen alles zur Freigabe vor. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

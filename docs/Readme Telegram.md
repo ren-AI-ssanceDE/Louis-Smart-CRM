@@ -1,6 +1,6 @@
 # ✈️ Telegram Bot Gateway (Conversational Co-Pilot)
 
-> Mit dem Telegram-Bot steuern Sie **Louis Smart CRM vom Smartphone** — einfach per Chat, als würden Sie einem Kollegen schreiben. Letzte Aktualisierung: August 2026.
+> Mit dem Telegram-Bot steuern Sie **Louis Smart CRM vom Smartphone** — einfach per Chat, als würden Sie einem Kollegen schreiben. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

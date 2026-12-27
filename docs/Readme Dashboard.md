@@ -1,6 +1,6 @@
 # 📊 Controlling Dashboard & Widget-Architektur
 
-> Das Dashboard ist die **Startseite** von Louis Smart CRM — hier sehen Sie auf einen Blick, wie es Ihrem Unternehmen geht. Letzte Aktualisierung: August 2026.
+> Das Dashboard ist die **Startseite** von Louis Smart CRM — hier sehen Sie auf einen Blick, wie es Ihrem Unternehmen geht. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

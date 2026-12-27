@@ -1,6 +1,6 @@
 # 🏢 Firmenverwaltung & Mandantenstruktur
 
-> In Louis Smart CRM verwalten Sie **Unternehmen** — sowohl Ihre Kunden als auch Ihr eigenes Unternehmen. Letzte Aktualisierung: August 2026.
+> In Louis Smart CRM verwalten Sie **Unternehmen** — sowohl Ihre Kunden als auch Ihr eigenes Unternehmen. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

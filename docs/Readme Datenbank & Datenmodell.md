@@ -1,6 +1,6 @@
 # 🗄️ Datenbank & Datenmodell
 
-> Dieses Dokument erklärt, **wie und wo Louis Smart CRM Ihre Daten speichert** — für Anwender vereinfacht, für Entwickler im Detail. Letzte Aktualisierung: August 2026.
+> Dieses Dokument erklärt, **wie und wo Louis Smart CRM Ihre Daten speichert** — für Anwender vereinfacht, für Entwickler im Detail. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

@@ -1,6 +1,6 @@
 # 🌐 i18n & Sprachunterstützung
 
-> **Louis Smart CRM spricht Deutsch und Englisch** — die komplette Oberfläche ist zweisprachig. Dieses Dokument erklärt das Sprachsystem für Anwender und die technische Umsetzung für Entwickler. Letzte Aktualisierung: August 2026.
+> **Louis Smart CRM spricht Deutsch und Englisch** — die komplette Oberfläche ist zweisprachig. Dieses Dokument erklärt das Sprachsystem für Anwender und die technische Umsetzung für Entwickler. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

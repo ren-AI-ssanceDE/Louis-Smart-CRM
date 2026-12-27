@@ -1,6 +1,6 @@
 # ✉️ Mailing- & SMTP-Integration
 
-> Mit Louis Smart CRM versenden Sie **Rechnungen, Zahlungserinnerungen und Kundenanschreiben** direkt aus der Anwendung — sicher, nachvollziehbar und immer mit Ihrer Freigabe. Letzte Aktualisierung: August 2026.
+> Mit Louis Smart CRM versenden Sie **Rechnungen, Zahlungserinnerungen und Kundenanschreiben** direkt aus der Anwendung — sicher, nachvollziehbar und immer mit Ihrer Freigabe. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

@@ -1,6 +1,6 @@
 # 📋 Kanban-Boards
 
-> Kanban-Boards sind **digitale Aufgabenwände** — Sie verschieben Karten per Drag & Drop von „Offen“ nach „Erledigt“. Ideal für Vertriebspipelines, Projektarbeit und To-Do-Listen. Letzte Aktualisierung: August 2026.
+> Kanban-Boards sind **digitale Aufgabenwände** — Sie verschieben Karten per Drag & Drop von „Offen“ nach „Erledigt“. Ideal für Vertriebspipelines, Projektarbeit und To-Do-Listen. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

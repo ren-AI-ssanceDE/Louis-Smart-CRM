@@ -1,6 +1,6 @@
 # 👥 CRM-Kontaktmanagement
 
-> In Louis Smart CRM verwalten Sie alle **Personen**, mit denen Sie geschäftlich zu tun haben — Ansprechpartner, Kundenkontakte, Lieferanten. Letzte Aktualisierung: August 2026.
+> In Louis Smart CRM verwalten Sie alle **Personen**, mit denen Sie geschäftlich zu tun haben — Ansprechpartner, Kundenkontakte, Lieferanten. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

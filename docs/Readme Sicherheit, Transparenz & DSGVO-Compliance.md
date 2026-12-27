@@ -1,6 +1,6 @@
 # 🔒 Sicherheit, Transparenz & DSGVO-Compliance
 
-> Louis Smart CRM ist so gebaut, dass Ihre **Daten sicher, nachvollziehbar und gesetzeskonform** verarbeitet werden — DSGVO und GoBD eingeschlossen. Letzte Aktualisierung: August 2026.
+> Louis Smart CRM ist so gebaut, dass Ihre **Daten sicher, nachvollziehbar und gesetzeskonform** verarbeitet werden — DSGVO und GoBD eingeschlossen. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

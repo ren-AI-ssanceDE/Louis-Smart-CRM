@@ -1,6 +1,6 @@
 # ⏰ Agent-Jobs (Zeitgesteuerte KI-Automatisierung)
 
-> Agent-Jobs sind **automatische „Wachhunde“ und Berichterstatter** in Louis Smart CRM: Sie laufen nach Zeitplan, prüfen Dinge und melden sich nur, wenn es etwas zu sagen gibt. Letzte Aktualisierung: August 2026.
+> Agent-Jobs sind **automatische „Wachhunde“ und Berichterstatter** in Louis Smart CRM: Sie laufen nach Zeitplan, prüfen Dinge und melden sich nur, wenn es etwas zu sagen gibt. Letzte Aktualisierung: Dezember 2026.
 
 ---
 

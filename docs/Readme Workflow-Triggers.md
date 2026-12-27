@@ -1,6 +1,6 @@
 # ⚡ Automatisierte Workflow-Trigger
 
-> Workflow-Trigger sind die **Auslöser** für Ihre automatisierten Abläufe: ein Ereignis, eine Uhrzeit oder ein Klick. Letzte Aktualisierung: August 2026.
+> Workflow-Trigger sind die **Auslöser** für Ihre automatisierten Abläufe: ein Ereignis, eine Uhrzeit oder ein Klick. Letzte Aktualisierung: Dezember 2026.
 
 ---
 
