@@ -1,3 +1,9 @@
+## 🚀 Release v2.2.1: Wartung und Stabilität
+
+Mit **2.2.1** wird das Fundament erneuert: zentrale Bausteine wie der E-Mail-Versand, die MCP-Anbindung und die Anmeldung laufen in gepflegten, abgesicherten Versionen, und eine Reihe von Sicherheitsmeldungen ist behoben. Außerdem folgt die MCP-Verbindung Umleitungen wieder zuverlässig, wenn ein Dienst auf eine andere Adresse weiterleitet.
+
+**Was sich verbessert:** Verbindungen zu Diensten, die per Umleitung arbeiten, laufen wieder stabil, und die zugrunde liegenden Bausteine sind auf dem aktuellen, abgesicherten Stand.
+
 ## 🚀 Release v2.2.0: Eigene Oberflächen und generische Anbindungen
 
 Mit **2.2.0** wird Louis zur Plattform: Sie erweitern das CRM um eigene Ansichten und Funktionen — die UI-Plugins entstehen ohne Programmierkenntnisse aus einer Beschreibung oder als TypeScript-Datei und erscheinen als eigene Seite, Kachel oder Admin-Tab. Zugleich ist die Anbindung jetzt generisch: jeder Dienst lässt sich über den MCP-Zugang verbinden, mit oder ohne OAuth, und die Zugangsdaten liegen verschlüsselt.

@@ -319,11 +319,13 @@ function buildSdkTransport(server: ServerWithConfig, headers: Record<string, str
   const requestInit: RequestInit & { dispatcher?: unknown } = { headers };
   if (dispatcher) requestInit.dispatcher = dispatcher;
 
+  // redirectPolicy "follow": MCP-SDK 1.32 stellt den Default auf "same-origin", was legitime
+  // Redirects (z. B. 307 auf einen anderen Port) abbricht — früheres Verhalten wiederherstellen.
   if (transportType === "sse") {
-    return new SSEClientTransport(url, { requestInit });
+    return new SSEClientTransport(url, { requestInit, redirectPolicy: "follow" });
   }
   // http + streamable_http → Streamable HTTP (B.3: streamable_http ist der moderne Standard-Transport)
-  return new StreamableHTTPClientTransport(url, { requestInit });
+  return new StreamableHTTPClientTransport(url, { requestInit, redirectPolicy: "follow" });
 }
 
 function buildStatelessClient(server: ServerWithConfig, headers: Record<string, string>, envVars: Record<string, string>): StatelessMcpClient {

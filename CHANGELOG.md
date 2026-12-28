@@ -2,6 +2,11 @@
 
 Alle wesentlichen Änderungen pro Version. Format basiert auf [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.1] — 2026-12-28
+
+- **Abhängigkeiten:** Zentrale Bausteine auf den aktuellen Stand gebracht (E-Mail-Versand, MCP-Anbindung, Anmeldung, Tabellen-Import) und eine Reihe von Sicherheitsmeldungen behoben.
+- **MCP-Verbindung:** Umleitungen auf eine andere Adresse werden wieder korrekt verfolgt.
+
 ## [2.2.0] — 2026-12-12
 
 - **UI-Plugins:** Eigene Ansichten und Funktionen direkt im CRM — per Beschreibung in natürlicher Sprache erzeugt oder als TypeScript-Datei eingebunden; erscheinen als eigene Seite, Dashboard-Kachel oder Admin-Tab. Mit Werkzeugverzeichnis, eigenem Speicher je Plugin (mit einstellbarer Grenze) und Fehlerkanal.
