@@ -1,3 +1,9 @@
+## 🚀 Release v2.2.2: Abgesicherter Stand
+
+Mit **2.2.2** sind die letzten behebbaren Sicherheitsmeldungen abgearbeitet. Damit ist der Sicherheitsbestand des Produkts vollständig aktuell.
+
+**Was sich verbessert:** Die verbliebenen Sicherheitshinweise sind abgearbeitet — behebbare Meldungen behoben, nicht zutreffende dokumentiert.
+
 ## 🚀 Release v2.2.1: Wartung und Stabilität
 
 Mit **2.2.1** wird das Fundament erneuert: zentrale Bausteine wie der E-Mail-Versand, die MCP-Anbindung und die Anmeldung laufen in gepflegten, abgesicherten Versionen, und eine Reihe von Sicherheitsmeldungen ist behoben. Außerdem folgt die MCP-Verbindung Umleitungen wieder zuverlässig, wenn ein Dienst auf eine andere Adresse weiterleitet.

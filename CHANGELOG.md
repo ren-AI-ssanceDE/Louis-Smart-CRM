@@ -2,6 +2,10 @@
 
 Alle wesentlichen Änderungen pro Version. Format basiert auf [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.2] — 2026-12-28
+
+- **Sicherheit:** Sicherheitsmeldung in einem internen Baustein behoben.
+
 ## [2.2.1] — 2026-12-28
 
 - **Abhängigkeiten:** Zentrale Bausteine auf den aktuellen Stand gebracht (E-Mail-Versand, MCP-Anbindung, Anmeldung, Tabellen-Import) und eine Reihe von Sicherheitsmeldungen behoben.
