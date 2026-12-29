@@ -580,7 +580,7 @@ export const LouisAiWorkflowsTab = () => {
                     type="button"
                     data-testid={`template-${tmpl.id}`}
                     onClick={() => {
-                      setWorkflowName(tmpl.nameKey.includes('zahlungserinnerung') ? 'Zahlungserinnerung' : tmpl.nameKey.includes('angebot') ? 'Angebot nachfassen' : tmpl.nameKey.includes('onboarding') ? 'Onboarding' : 'Overdue-Report');
+                      setWorkflowName(tmpl.nameKey.includes('zahlungserinnerung') ? t('admin:workflows_tab.template_name_reminder') : tmpl.nameKey.includes('angebot') ? t('admin:workflows_tab.template_name_offer_followup') : tmpl.nameKey.includes('onboarding') ? 'Onboarding' : 'Overdue-Report');
                       setWorkflowDescription(t(tmpl.descKey, { defaultValue: '' }));
                       setToolChain(tmpl.steps.map((s) => ({ tool: s.tool, instruction: s.instruction })));
                       setFormTriggerType(tmpl.triggerType);
@@ -659,7 +659,7 @@ export const LouisAiWorkflowsTab = () => {
                   const formWorkflow: Workflow = {
                     id_uuid: editingWorkflow?.id_uuid || 'new',
                     tenant_id: '1',
-                    workflow_name: workflowName || 'Neuer Workflow',
+                    workflow_name: workflowName || t('admin:workflows_tab.new_workflow'),
                     workflow_description: workflowDescription || '',
                     tool_chain_sequence: toolChain,
                     trigger_type: formTriggerType,

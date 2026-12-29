@@ -92,7 +92,7 @@ export const McpClientSettingsTab: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('oauth') === 'success') {
       setActiveTab('servers');
-      toast.success('MCP Server erfolgreich via OAuth autorisiert und verbunden!');
+      toast.success(t('admin:mcp_client.toast_oauth_connected'));
       refetchServers();
       refetchTools();
       const newUrl = window.location.pathname + '?tab=admin&subtab=mcp';
@@ -239,7 +239,7 @@ export const McpClientSettingsTab: React.FC = () => {
     e.preventDefault();
     setFieldError({});
     if (!serverName.trim() || !endpointOrCommand.trim()) {
-      toast.error('Bitte Name und Endpunkt/Befehl angeben.');
+      toast.error(t('admin:mcp_client.toast_name_endpoint_required'));
       return;
     }
 
@@ -254,19 +254,19 @@ export const McpClientSettingsTab: React.FC = () => {
         }
         return out;
       } catch {
-        toast.error(`${label} muss valides JSON sein.`);
+        toast.error(t('admin:mcp_client.json_parse_error', { label }));
         return null;
       }
     };
 
-    const parsedEnvRaw = parseJson(envVars, 'Umgebungsvariablen');
+    const parsedEnvRaw = parseJson(envVars, t('admin:mcp_client.label_env_vars'));
     if (parsedEnvRaw === null) return;
     const parsedEnv = restoreMaskedSecretEnvValues(parsedEnvRaw, storedEnvVars);
-    const parsedHeaders = parseJson(headers, 'Headers');
+    const parsedHeaders = parseJson(headers, t('admin:mcp_client.label_headers'));
     if (parsedHeaders === null) return;
-    const parsedTokenEnv = parseJson(tokenEnvMap, 'Token-Injektion');
+    const parsedTokenEnv = parseJson(tokenEnvMap, t('admin:mcp_client.label_token_injection'));
     if (parsedTokenEnv === null) return;
-    const parsedStdioEnv = parseJson(stdioEnv, 'Basis-Umgebung');
+    const parsedStdioEnv = parseJson(stdioEnv, t('admin:mcp_client.label_base_env'));
     if (parsedStdioEnv === null) return;
     let parsedCredFiles: unknown = null;
     if (credentialFiles.trim()) {
@@ -311,10 +311,10 @@ export const McpClientSettingsTab: React.FC = () => {
 
       if (editingServerId) {
         await updateServerMutation.mutateAsync({ id_uuid: editingServerId, data: payload });
-        toast.success('MCP Server erfolgreich aktualisiert');
+        toast.success(t('admin:mcp_client.toast_updated'));
       } else {
         await createServerMutation.mutateAsync(payload);
-        toast.success('MCP Server erfolgreich angelegt');
+        toast.success(t('admin:mcp_client.toast_created'));
       }
 
       setIsModalOpen(false);
@@ -327,7 +327,7 @@ export const McpClientSettingsTab: React.FC = () => {
       if (field) {
         setFieldError({ [field]: msg });
       }
-      toast.error(field ? t('admin:mcp_field_error_hint', { defaultValue: 'Bitte das markierte Feld prüfen.' }) : `Fehler beim Speichern: ${msg}`);
+      toast.error(field ? t('admin:mcp_field_error_hint', { defaultValue: 'Bitte das markierte Feld prüfen.' }) : t('admin:mcp_client.toast_save_error', { msg }));
     }
   };
 
@@ -335,14 +335,14 @@ export const McpClientSettingsTab: React.FC = () => {
     if (!serverToDelete) return;
     try {
       await deleteServerMutation.mutateAsync({ id_uuid: serverToDelete.id_uuid });
-      toast.success('MCP Server entfernt');
+      toast.success(t('admin:mcp_client.toast_removed'));
       if (selectedServerForTools === serverToDelete.id_uuid) setSelectedServerForTools(null);
       setServerToDelete(null);
       refetchServers();
       refetchTools();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Fehler beim Löschen: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_delete_error', { msg }));
     }
   };
 
@@ -350,27 +350,27 @@ export const McpClientSettingsTab: React.FC = () => {
     try {
       const res = await pingServerMutation.mutateAsync({ server_id_uuid: idUuid });
       if (res.healthy) {
-        toast.success(`Server erreichbar (${res.latencyMs}ms)`);
+        toast.success(t('admin:mcp_client.toast_reachable', { ms: res.latencyMs }));
       } else {
-        toast.error(`Server offline: ${res.errorMessage || 'Keine Antwort'}`);
+        toast.error(t('admin:mcp_client.toast_offline', { msg: res.errorMessage || t('admin:mcp_client.no_response') }));
       }
       refetchServers();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Ping fehlgeschlagen: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_ping_failed', { msg }));
     }
   };
 
   const handleDiscoverTools = async (idUuid: string) => {
     try {
       const tools = await discoverToolsMutation.mutateAsync({ server_id_uuid: idUuid });
-      toast.success(`${tools.length} Tools entdeckt & aktualisiert!`);
+      toast.success(t('admin:mcp_client.toast_tools_discovered', { count: tools.length }));
       setSelectedServerForTools(idUuid);
       refetchTools();
       refetchServers();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Tool Discovery Fehler: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_discovery_error', { msg }));
     }
   };
 
@@ -381,11 +381,11 @@ export const McpClientSettingsTab: React.FC = () => {
         is_enabled_for_louis: target === 'louis' ? !currentLouis : undefined,
         is_enabled_for_ui: target === 'ui' ? !currentUi : undefined
       });
-      toast.success('Tool-Status geändert');
+      toast.success(t('admin:mcp_client.toast_tool_status'));
       refetchTools();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Fehler beim Umschalten: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_toggle_error', { msg }));
     }
   };
 
@@ -407,7 +407,7 @@ export const McpClientSettingsTab: React.FC = () => {
 
     for (const f of selectedPreset.fields) {
       if (f.required && !presetFieldValues[f.key]?.trim()) {
-        toast.error(`Bitte Feld "${f.label}" ausfüllen.`);
+        toast.error(t('admin:mcp_client.toast_fill_field', { label: f.label }));
         return;
       }
     }
@@ -420,7 +420,7 @@ export const McpClientSettingsTab: React.FC = () => {
         autoConnect: true
       });
 
-      toast.success(`Preset "${selectedPreset.name}" erfolgreich installiert!`);
+      toast.success(t('admin:mcp_client.toast_preset_installed', { name: selectedPreset.name }));
       refetchServers();
       refetchTools();
 
@@ -432,7 +432,7 @@ export const McpClientSettingsTab: React.FC = () => {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`Fehler bei Installation: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_install_error', { msg }));
     }
   };
 
@@ -447,7 +447,7 @@ export const McpClientSettingsTab: React.FC = () => {
       window.location.href = res.authUrl;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`OAuth Anforderung fehlgeschlagen: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_oauth_failed', { msg }));
     }
   };
 
@@ -461,7 +461,7 @@ export const McpClientSettingsTab: React.FC = () => {
       window.location.href = res.authUrl;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`OAuth Anforderung fehlgeschlagen: ${msg}`);
+      toast.error(t('admin:mcp_client.toast_oauth_failed', { msg }));
     }
   };
 
@@ -531,7 +531,7 @@ export const McpClientSettingsTab: React.FC = () => {
             MCP Client &amp; Marketplace Hub
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Installieren Sie 1-Klick MCP Marktplatz-Presets oder binden Sie eigene externe MCP-Server ein.
+            {t('admin:mcp_client.hub_desc')}
           </p>
         </div>
 
@@ -546,7 +546,7 @@ export const McpClientSettingsTab: React.FC = () => {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Store size={14} /> Marktplatz Presets
+              <Store size={14} /> {t('admin:mcp_client.tab_marketplace')}
             </button>
             <button
               type="button"
@@ -557,7 +557,7 @@ export const McpClientSettingsTab: React.FC = () => {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Server size={14} /> Aktive Server ({servers?.length || 0})
+              <Server size={14} /> {t('admin:mcp_client.tab_servers', { count: servers?.length || 0 })}
             </button>
             <button
               type="button"
@@ -588,9 +588,9 @@ export const McpClientSettingsTab: React.FC = () => {
             type="button"
             onClick={handleOpenCreateModal}
             className="relative z-10 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold transition-all flex items-center gap-1.5 shrink-0"
-            title="Eigenen Server manuell anlegen"
+            title={t('admin:mcp_client.btn_manual_tooltip')}
           >
-            <Plus size={14} /> Manuell
+            <Plus size={14} /> {t('admin:mcp_client.btn_manual')}
           </button>
         </div>
       </div>
@@ -601,7 +601,7 @@ export const McpClientSettingsTab: React.FC = () => {
           {/* Category Filter Chips */}
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { id: 'all', label: 'Alle Presets', icon: Sparkles },
+              { id: 'all', label: t('admin:mcp_client.cat_all'), icon: Sparkles },
               { id: 'google', label: 'Google Workspace', icon: Mail },
               { id: 'developer', label: 'Developer Tools', icon: Github },
               { id: 'database', label: 'Databases', icon: Database },
@@ -630,7 +630,7 @@ export const McpClientSettingsTab: React.FC = () => {
           {/* Marketplace Grid */}
           {isPresetsLoading ? (
             <div className="p-12 text-center text-xs text-slate-500 font-mono">
-              Lade MCP Marktplatz Katalog...
+              {t('admin:mcp_client.loading_catalog')}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -690,11 +690,11 @@ export const McpClientSettingsTab: React.FC = () => {
                       >
                         {isAlreadyInstalled ? (
                           <>
-                            <Check size={14} /> Verbundet
+                            <Check size={14} /> {t('admin:mcp_client.connected')}
                           </>
                         ) : (
                           <>
-                            <Download size={14} /> Anbinden
+                            <Download size={14} /> {t('admin:mcp_client.connect')}
                           </>
                         )}
                       </button>
@@ -713,31 +713,31 @@ export const McpClientSettingsTab: React.FC = () => {
           {/* External Servers Grid */}
           <div className="space-y-4">
             <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest font-display flex items-center justify-between">
-              <span>Angebundene externe MCP Server ({servers?.length || 0})</span>
+              <span>{t('admin:mcp_client.servers_title', { count: servers?.length || 0 })}</span>
               <button
                 type="button"
                 onClick={() => refetchServers()}
                 className="p-1 text-slate-400 hover:text-white transition-colors"
-                title="Aktualisieren"
+                title={t('admin:mcp_client.refresh_tooltip')}
               >
                 <RefreshCw size={14} className={isServersLoading ? 'animate-spin' : ''} />
               </button>
             </h4>
 
             {isServersLoading ? (
-              <div className="p-8 text-center text-xs text-slate-500 font-mono">Lade externe MCP Server...</div>
+              <div className="p-8 text-center text-xs text-slate-500 font-mono">{t('admin:mcp_client.loading_servers')}</div>
             ) : !servers || servers.length === 0 ? (
               <div className="p-8 rounded-2xl bg-black/20 border border-white/5 text-center space-y-3">
                 <Server size={32} className="mx-auto text-slate-600" />
                 <p className="text-xs text-slate-400 font-medium">
-                  Noch keine externen MCP-Server angebunden. Wählen Sie ein Preset im Marktplatz oder erstellen Sie einen eigenen Server.
+                  {t('admin:mcp_client.no_servers')}
                 </p>
                 <button
                   type="button"
                   onClick={() => setActiveTab('marketplace')}
                   className="px-4 py-2 rounded-xl bg-accent-orange text-white text-xs font-bold font-display uppercase tracking-wider inline-flex items-center gap-2"
                 >
-                  <Store size={14} /> Zum Marktplatz
+                  <Store size={14} /> {t('admin:mcp_client.to_marketplace')}
                 </button>
               </div>
             ) : (
@@ -771,7 +771,7 @@ export const McpClientSettingsTab: React.FC = () => {
                             type="button"
                             onClick={() => handleOpenEditModal(srv)}
                             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-all"
-                            title="Bearbeiten"
+                            title={t('admin:mcp_client.edit_tooltip')}
                           >
                             <Edit2 size={14} />
                           </button>
@@ -779,7 +779,7 @@ export const McpClientSettingsTab: React.FC = () => {
                             type="button"
                             onClick={() => setServerToDelete({ id_uuid: srv.id_uuid!, server_name: srv.server_name })}
                             className="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer"
-                            title="Entfernen"
+                            title={t('admin:mcp_client.remove_tooltip')}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -788,18 +788,18 @@ export const McpClientSettingsTab: React.FC = () => {
 
                       <div className="p-3 rounded-xl bg-black/40 border border-white/5 font-mono text-[11px] space-y-1 text-slate-300">
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500 uppercase tracking-wider text-[9px] font-bold">Transport:</span>
+                          <span className="text-slate-500 uppercase tracking-wider text-[9px] font-bold">{t('admin:mcp_client.transport_label')}</span>
                           <span className="text-accent-orange font-bold">{srv.transport_type.toUpperCase()}</span>
                         </div>
                         <div className="flex items-center justify-between truncate">
-                          <span className="text-slate-500 uppercase tracking-wider text-[9px] font-bold">Endpunkt:</span>
+                          <span className="text-slate-500 uppercase tracking-wider text-[9px] font-bold">{t('admin:mcp_client.endpoint_label')}</span>
                           <span className="truncate text-slate-300 ml-2" title={srv.endpoint_or_command}>
                             {srv.endpoint_or_command}
                           </span>
                         </div>
                         {srv.last_ping_at && !isNaN(new Date(srv.last_ping_at).getTime()) && (
                           <div className="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-white/5">
-                            <span>Letzter Ping:</span>
+                            <span>{t('admin:mcp_client.last_ping_label')}</span>
                             <span>{new Date(srv.last_ping_at).toLocaleTimeString()}</span>
                           </div>
                         )}
@@ -822,9 +822,9 @@ export const McpClientSettingsTab: React.FC = () => {
                               onClick={() => handleTriggerOAuthForServer(srv)}
                               disabled={initiateOAuthMutation.isPending}
                               className="px-3 py-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-400 text-xs font-bold transition-all flex items-center gap-1.5"
-                              title="Google / Anwendungs-Konto erneut per OAuth verbinden"
+                              title={t('admin:mcp_client.oauth_reconnect_tooltip')}
                             >
-                              <Shield size={12} /> OAuth Autorisieren
+                              <Shield size={12} /> {t('admin:mcp_client.oauth_authorize')}
                             </button>
                           )}
                         </div>
@@ -835,7 +835,7 @@ export const McpClientSettingsTab: React.FC = () => {
                           disabled={discoverToolsMutation.isPending}
                           className="px-3 py-1.5 rounded-xl bg-accent-orange/10 hover:bg-accent-orange/20 border border-accent-orange/30 text-accent-orange text-xs font-bold transition-all flex items-center gap-1.5"
                         >
-                          <Wrench size={12} /> {serverTools.length} Tools Entdecken
+                          <Wrench size={12} /> {t('admin:mcp_client.discover_tools_btn', { count: serverTools.length })}
                         </button>
                       </div>
                     </div>
@@ -850,7 +850,7 @@ export const McpClientSettingsTab: React.FC = () => {
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest font-display flex items-center gap-2">
                 <Wrench size={16} className="text-accent-orange" />
-                <span>Entdeckte MCP Tools ({filteredTools?.length || 0})</span>
+                <span>{t('admin:mcp_client.discovered_tools_title', { count: filteredTools?.length || 0 })}</span>
               </h4>
 
               {selectedServerForTools && (
@@ -859,14 +859,14 @@ export const McpClientSettingsTab: React.FC = () => {
                   onClick={() => setSelectedServerForTools(null)}
                   className="text-xs text-accent-orange hover:underline font-mono"
                 >
-                  Alle Server-Tools anzeigen
+                  {t('admin:mcp_client.show_all_tools')}
                 </button>
               )}
             </div>
 
             {!filteredTools || filteredTools.length === 0 ? (
               <div className="p-8 rounded-2xl bg-black/20 border border-white/5 text-center text-xs text-slate-500 font-mono">
-                Keine registrierten MCP Tools vorhanden. Klicken Sie auf "Tools Entdecken" bei einem aktiven Server.
+                {t('admin:mcp_client.no_tools')}
               </div>
             ) : (
               <div className="space-y-3">
@@ -898,7 +898,7 @@ export const McpClientSettingsTab: React.FC = () => {
                           className={`p-1 rounded-md transition-colors ${
                             tool.is_enabled_for_louis ? 'text-emerald-400' : 'text-slate-600'
                           }`}
-                          title="Für Louis AI aktivieren/deaktivieren"
+                          title={t('admin:mcp_client.louis_toggle_tooltip')}
                         >
                           {tool.is_enabled_for_louis ? <ToggleRight size={24} /> : <ToggleLeft size={24} />}
                         </button>
@@ -912,7 +912,7 @@ export const McpClientSettingsTab: React.FC = () => {
                           className={`p-1 rounded-md transition-colors ${
                             tool.is_enabled_for_ui ? 'text-emerald-400' : 'text-slate-600'
                           }`}
-                          title="Für UI Schnellaktionen aktivieren/deaktivieren"
+                          title={t('admin:mcp_client.ui_toggle_tooltip')}
                         >
                           {tool.is_enabled_for_ui ? <ToggleRight size={24} /> : <ToggleLeft size={24} />}
                         </button>
@@ -943,7 +943,7 @@ export const McpClientSettingsTab: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-lg font-black text-white uppercase tracking-wider font-display">
-                      {selectedPreset.name} Anbinden
+                      {t('admin:mcp_client.preset_bind_title', { name: selectedPreset.name })}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">{selectedPreset.description}</p>
                   </div>
@@ -965,9 +965,9 @@ export const McpClientSettingsTab: React.FC = () => {
                 <div className="space-y-4 p-4 rounded-xl bg-blue-500/10 border border-blue-500/20 text-center">
                   <Shield size={32} className="mx-auto text-blue-400" />
                   <div className="space-y-1">
-                    <h4 className="text-sm font-bold text-white">OAuth 2.0 Autorisierung erforderlich</h4>
+                    <h4 className="text-sm font-bold text-white">{t('admin:mcp_client.oauth_required_title')}</h4>
                     <p className="text-xs text-slate-300">
-                      Der Server wurde angelegt. Klicken Sie auf den Button unten, um den Zugriff bei Google/Anbieter zu berechtigen.
+                      {t('admin:mcp_client.oauth_required_desc')}
                     </p>
                   </div>
 
@@ -982,14 +982,14 @@ export const McpClientSettingsTab: React.FC = () => {
                     ) : (
                       <ExternalLink size={16} />
                     )}
-                    Jetzt bei {selectedPreset.name} Anmelden &amp; Autorisieren
+                    {t('admin:mcp_client.oauth_login_btn', { name: selectedPreset.name })}
                   </button>
                 </div>
               ) : (
                 <form onSubmit={handleInstallPreset} className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Anzeigename *
+                      {t('admin:mcp_client.display_name_label')}
                     </label>
                     <input
                       type="text"
@@ -1010,7 +1010,7 @@ export const McpClientSettingsTab: React.FC = () => {
                         required={field.required}
                         value={presetFieldValues[field.key] || ''}
                         onChange={(e) => setPresetFieldValues({ ...presetFieldValues, [field.key]: e.target.value })}
-                        placeholder={field.placeholder || `Geben Sie ${field.label} ein`}
+                        placeholder={field.placeholder || t('admin:mcp_client.field_placeholder', { label: field.label })}
                         className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono"
                       />
                       {field.description && (
@@ -1026,14 +1026,14 @@ export const McpClientSettingsTab: React.FC = () => {
                       className="flex-1 px-4 py-2.5 rounded-xl bg-accent-orange hover:bg-accent-orange/90 text-white text-xs font-black uppercase tracking-wider font-display transition-all flex items-center justify-center gap-2 shadow-lg shadow-accent-orange/20"
                     >
                       {installPresetMutation.isPending && <Loader2 size={14} className="animate-spin" />}
-                      Installieren &amp; Verbinden
+                      {t('admin:mcp_client.install_connect_btn')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedPreset(null)}
                       className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white text-xs font-bold transition-all"
                     >
-                      Abbrechen
+                      {t('admin:mcp_client.cancel')}
                     </button>
                   </div>
                 </form>
@@ -1056,7 +1056,7 @@ export const McpClientSettingsTab: React.FC = () => {
               <div className="flex items-center justify-between pb-4 border-b border-white/5">
                 <h3 className="text-lg font-black text-white uppercase tracking-wider font-display flex items-center gap-2">
                   <Server className="text-accent-orange" size={20} />
-                  {editingServerId ? 'MCP Server Bearbeiten' : 'Neuen MCP Server Anbinden'}
+                  {editingServerId ? t('admin:mcp_client.edit_title') : t('admin:mcp_client.create_title')}
                 </h3>
                 <button
                   type="button"
@@ -1071,7 +1071,7 @@ export const McpClientSettingsTab: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Server Name *
+                      {t('admin:mcp_client.server_name_label')}
                     </label>
                     <input
                       type="text"
@@ -1085,7 +1085,7 @@ export const McpClientSettingsTab: React.FC = () => {
 
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Transport Typ *
+                      {t('admin:mcp_client.transport_type_label')}
                     </label>
                     <select
                       value={transportType}
@@ -1102,7 +1102,7 @@ export const McpClientSettingsTab: React.FC = () => {
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                    {transportType === 'stdio' ? 'Befehl / Executable *' : 'Endpoint URL *'}
+                    {transportType === 'stdio' ? t('admin:mcp_client.command_label') : t('admin:mcp_client.endpoint_url_label')}
                   </label>
                   <input
                     type="text"
@@ -1121,7 +1121,7 @@ export const McpClientSettingsTab: React.FC = () => {
                 {transportType === 'stdio' && (
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Befehls-Argumente (Leerzeichen-getrennt)
+                      {t('admin:mcp_client.command_args_label')}
                     </label>
                     <input
                       type="text"
@@ -1135,13 +1135,13 @@ export const McpClientSettingsTab: React.FC = () => {
 
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                    Beschreibung
-                  </label>
+                    {t('admin:mcp_client.description_label')}
+                                      </label>
                   <textarea
                     rows={2}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Wozu dient dieser MCP Server?"
+                    placeholder={t('admin:mcp_client.description_placeholder')}
                     className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange"
                   />
                 </div>
@@ -1149,14 +1149,14 @@ export const McpClientSettingsTab: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Authentifizierung
+                      {t('admin:mcp_client.auth_label')}
                     </label>
                     <select
                       value={authType}
                       onChange={(e) => setAuthType(e.target.value as McpAuthType)}
                       className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-accent-orange font-mono"
                     >
-                      <option value="none">Keine Auth</option>
+                      <option value="none">{t('admin:mcp_client.auth_none')}</option>
                       <option value="bearer">Bearer Token</option>
                       <option value="api_key">API Key (X-API-Key Header)</option>
                       <option value="basic">Basic Auth</option>
@@ -1167,13 +1167,13 @@ export const McpClientSettingsTab: React.FC = () => {
                   {authType !== 'none' && (
                     <div className="space-y-1">
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                        Token / Secret (Verschlüsselt gespeichert)
+                        {t('admin:mcp_client.token_label')}
                       </label>
                       <input
                         type="password"
                         value={authToken}
                         onChange={(e) => setAuthToken(e.target.value)}
-                        placeholder="Secret Token eingeben"
+                        placeholder={t('admin:mcp_client.token_placeholder')}
                         className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white placeholder-slate-600 focus:outline-none focus:border-accent-orange font-mono"
                       />
                     </div>
@@ -1183,7 +1183,7 @@ export const McpClientSettingsTab: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Headers (JSON Format)
+                      {t('admin:mcp_client.headers_label')}
                     </label>
                     <textarea
                       rows={3}
@@ -1196,7 +1196,7 @@ export const McpClientSettingsTab: React.FC = () => {
 
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                      Umgebungsvariablen (JSON Format)
+                      {t('admin:mcp_client.env_label')}
                     </label>
                     <textarea
                       rows={3}
@@ -1304,14 +1304,14 @@ export const McpClientSettingsTab: React.FC = () => {
                     {(createServerMutation.isPending || updateServerMutation.isPending) && (
                       <Loader2 size={14} className="animate-spin" />
                     )}
-                    Speichern &amp; Verbinden
+                    {t('admin:mcp_client.save_connect_btn')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
                     className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-white text-xs font-bold transition-all"
                   >
-                    Abbrechen
+                    {t('admin:mcp_client.cancel')}
                   </button>
                 </div>
               </form>
@@ -1336,16 +1336,16 @@ export const McpClientSettingsTab: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-base font-black text-white uppercase tracking-wider font-display">
-                    MCP Server löschen
+                    {t('admin:mcp_client.delete_title')}
                   </h4>
                   <p className="text-xs text-slate-400 font-medium">
-                    Unwiderrufliche Aktion
+                    {t('admin:mcp_client.delete_subtitle')}
                   </p>
                 </div>
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed bg-black/40 p-3 rounded-lg border border-white/5">
-                Möchten Sie den MCP Server <strong className="text-white font-mono">{serverToDelete.server_name}</strong> wirklich unwiderruflich löschen? Alle verknüpften Tools werden ebenfalls entfernt.
+                {t('admin:mcp_client.delete_confirm_before')} <strong className="text-white font-mono">{serverToDelete.server_name}</strong> {t('admin:mcp_client.delete_confirm_after')}
               </p>
 
               <div className="flex items-center justify-end gap-3 pt-2">
@@ -1355,7 +1355,7 @@ export const McpClientSettingsTab: React.FC = () => {
                   disabled={deleteServerMutation.isPending}
                   className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold transition-all cursor-pointer"
                 >
-                  Abbrechen
+                  {t('admin:mcp_client.cancel')}
                 </button>
                 <button
                   type="button"
@@ -1368,7 +1368,7 @@ export const McpClientSettingsTab: React.FC = () => {
                   ) : (
                     <Trash2 size={14} />
                   )}
-                  {deleteServerMutation.isPending ? 'Lösche...' : 'Endgültig löschen'}
+                  {deleteServerMutation.isPending ? t('admin:mcp_client.deleting') : t('admin:mcp_client.delete_final')}
                 </button>
               </div>
             </motion.div>

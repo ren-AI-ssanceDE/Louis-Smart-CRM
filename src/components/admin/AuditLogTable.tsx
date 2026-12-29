@@ -118,7 +118,7 @@ export const AuditLogTable = ({ logs }: AuditLogTableProps) => {
           onClick={handleExportCsv}
           className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 text-xs font-bold transition-all cursor-pointer"
         >
-          ⬇ CSV-Export ({totalItems})
+          {t('admin:audit_table.csv_export', { count: totalItems })}
         </button>
         {(filterType || filterActor || filterEntity || filterText) && (
           <button
@@ -126,7 +126,7 @@ export const AuditLogTable = ({ logs }: AuditLogTableProps) => {
             onClick={resetFilters}
             className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-all cursor-pointer"
           >
-            ✕ Filter zurücksetzen
+            {t('admin:audit_table.reset_filters')}
           </button>
         )}
       </div>

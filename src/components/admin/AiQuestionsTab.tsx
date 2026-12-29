@@ -88,8 +88,8 @@ export function AiQuestionsTab() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h2 className="text-lg font-black text-white uppercase tracking-wide">Rückfragen (ASK-Governance)</h2>
-        <p className="text-sm text-slate-400">Der Agent stellt Rückfragen, wenn eine Aktion eine Entscheidung erfordert. Offene Fragen beantworten — die Antwort wird dem Agenten im nächsten Gespräch eingespielt.</p>
+        <h2 className="text-lg font-black text-white uppercase tracking-wide">{t('admin:ai_settings.questions_title')}</h2>
+        <p className="text-sm text-slate-400">{t('admin:ai_settings.questions_desc')}</p>
       </div>
 
       {feedback && (
@@ -118,9 +118,9 @@ export function AiQuestionsTab() {
           data-testid="questions-status-filter"
           className="bg-primary-light border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
         >
-          <option value="ALL">Alle ({rows.length})</option>
-          <option value="OPEN">Offen</option>
-          <option value="ANSWERED">Beantwortet</option>
+          <option value="ALL">{t('admin:ai_settings.filter_all', { count: rows.length })}</option>
+          <option value="OPEN">{t('admin:ai_settings.filter_open')}</option>
+          <option value="ANSWERED">{t('admin:ai_settings.filter_answered')}</option>
         </select>
         <div className="relative flex-1 min-w-[220px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
@@ -137,12 +137,12 @@ export function AiQuestionsTab() {
           />
         </div>
         <span className="text-xs text-slate-500">
-          {filtered.length} Einträge · Seite {safePage + 1}/{pageCount}
+          {t('admin:ai_settings.entries_page', { count: filtered.length, page: safePage + 1, pages: pageCount })}
         </span>
       </div>
 
       <div className="space-y-3">
-        {isLoading && <p className="text-sm text-slate-400">Lade Rückfragen…</p>}
+        {isLoading && <p className="text-sm text-slate-400">{t('admin:ai_settings.loading')}</p>}
         {pageRows.map((q) => {
           const choices = parseChoices(q.choices_json);
           const isOpen = q.status === "OPEN";
@@ -150,7 +150,7 @@ export function AiQuestionsTab() {
             <div key={q.id_uuid} className={`bg-primary-dark border rounded-2xl p-4 ${isOpen ? "border-accent-orange/40" : "border-white/10 opacity-70"}`}>
               <div className="flex items-center gap-2 mb-1">
                 <span className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full border ${isOpen ? "bg-amber-600/20 border-amber-500/40 text-amber-300" : "bg-emerald-600/20 border-emerald-500/40 text-emerald-300"}`}>
-                  {isOpen ? "OFFEN" : "BEANTWORTET"}
+                  {isOpen ? t('admin:ai_settings.status_open') : t('admin:ai_settings.status_answered')}
                 </span>
                 <span className="text-[10px] text-slate-500">{fmtDate(q.created_at_utc)}{q.context_text ? ` · ${q.context_text}` : ""}</span>
               </div>
@@ -167,7 +167,7 @@ export function AiQuestionsTab() {
                   <input
                     value={answerDrafts[q.id_uuid] || ""}
                     onChange={(e) => setAnswerDrafts((d) => ({ ...d, [q.id_uuid]: e.target.value }))}
-                    placeholder="Antwort eingeben…"
+                    placeholder={t('admin:ai_settings.answer_placeholder')}
                     data-testid={`question-answer-input-${q.id_uuid}`}
                     className="flex-1 bg-primary-light border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
                   />
@@ -180,11 +180,11 @@ export function AiQuestionsTab() {
                     disabled={answerMutation.isPending || !(answerDrafts[q.id_uuid] || "").trim()}
                     data-testid={`question-answer-btn-${q.id_uuid}`}
                     className="bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold text-xs uppercase px-4 py-2 rounded-xl disabled:opacity-50">
-                    Beantworten
-                  </button>
+                    {t('admin:ai_settings.answer_btn')}
+                                      </button>
                 </div>
               ) : (
-                <p className="text-xs text-emerald-300 mt-2">✓ {q.answer || "beantwortet"}</p>
+                <p className="text-xs text-emerald-300 mt-2">✓ {q.answer || t('admin:ai_settings.answered_short')}</p>
               )}
               <div className="flex justify-end mt-2">
                 <button
@@ -226,14 +226,14 @@ export function AiQuestionsTab() {
               onClick={() => setPage(safePage - 1)}
               disabled={safePage === 0}
               className="px-3 py-1.5 border border-white/10 text-slate-300 hover:text-white rounded-lg text-xs font-bold disabled:opacity-40 cursor-pointer">
-              ← Zurück
+              {t('admin:ai_settings.prev')}
             </button>
-            <span className="text-xs text-slate-500">Seite {safePage + 1} von {pageCount}</span>
+            <span className="text-xs text-slate-500">{t('admin:ai_settings.page_x_of_y', { page: safePage + 1, pages: pageCount })}</span>
             <button
               onClick={() => setPage(safePage + 1)}
               disabled={safePage >= pageCount - 1}
               className="px-3 py-1.5 border border-white/10 text-slate-300 hover:text-white rounded-lg text-xs font-bold disabled:opacity-40 cursor-pointer">
-              Weiter →
+              {t('admin:ai_settings.next')}
             </button>
           </div>
         )}

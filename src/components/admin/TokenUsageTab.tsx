@@ -94,7 +94,7 @@ export function TokenUsageTab() {
                   const max = Math.max(...data.byDay.map((x) => x.totalTokens), 1);
                   const h = Math.max(4, Math.round((d.totalTokens / max) * 92));
                   return (
-                    <div key={d.day} className="flex-1 flex flex-col items-center gap-1" title={`${d.day}: ${d.totalTokens} Tokens (${d.runs} Läufe)`}>
+                    <div key={d.day} className="flex-1 flex flex-col items-center gap-1" title={t('admin:token_usage.day_tooltip', { day: d.day, tokens: d.totalTokens, runs: d.runs })}>
                       <div className="w-full bg-gradient-to-t from-accent-orange/60 to-accent-blue/60 rounded-t-md" style={{ height: `${h}px` }} />
                       <span className="text-[8px] font-mono text-slate-500">{d.day.slice(5)}</span>
                     </div>

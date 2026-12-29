@@ -55,7 +55,7 @@ function DagNode(props: NodeProps) {
   const { t } = useTranslation(["admin", "common"]);
   const data = props.data as unknown as DagNodeData;
   const style = nodeStyle[data.nodeType] || nodeStyle.dagAction;
-  const label = NODE_TYPE_LABELS[data.nodeType] || "Aktion";
+  const label = NODE_TYPE_LABELS[data.nodeType] || t('admin:workflows_tab.node_action');
   return (
     <div className={`min-w-[160px] max-w-[220px] bg-primary-dark/90 border rounded-xl px-3 py-2 shadow-lg ${style.border} ${props.selected ? "ring-2 ring-accent-blue/50" : ""}`}>
       <Handle type="target" position={Position.Left} className="!bg-slate-500 !w-2 !h-2" />
@@ -360,7 +360,7 @@ export function DagWorkflowEditor({
                   value={((selectedNode.data?.node as IWorkflowNode)?.instructions_template) || ""}
                   onChange={(e) => updateSelectedInstruction(e.target.value)}
                   placeholder={selectedNode.data?.nodeType === "dagAskUser"
-                    ? '{"question":"Soll der Workflow fortfahren?","choices":["Ja","Nein"]}'
+                    ? t('admin:workflows_tab.dag_ask_user_placeholder')
                     : t('admin:workflows_tab.dag_node_instruction_placeholder', { defaultValue: "z. B. {\"task\":\"count_contacts\",\"description\":\"…\"} oder Freitext" })}
                   className="w-full bg-primary-dark border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-accent-blue/40 font-sans"
                 />

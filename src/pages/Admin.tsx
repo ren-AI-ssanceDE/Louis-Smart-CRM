@@ -59,7 +59,7 @@ const navigateToTab = (tab: string, params?: Record<string, string>) => {
 };
 
 export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { timezone: string, setTimezone: (tz: string) => void, pluginAdminTabs?: PluginDefinition[], params?: Record<string, string> }) => {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['admin', 'common']);
   const [activeSubTab, setActiveSubTab] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const sub = params.get('subtab');
@@ -97,10 +97,10 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
           <Shield size={48} />
         </div>
         <h3 className="text-xl font-black text-white uppercase tracking-wider font-display mb-2">
-          {t('common.restricted_module', { defaultValue: 'Zugriff eingeschränkt' })}
+          {t('common:restricted_module', { defaultValue: 'Zugriff eingeschränkt' })}
         </h3>
         <p className="text-slate-400 text-sm tracking-wide font-medium">
-          {t('admin.access_denied', { defaultValue: 'Zutritt verweigert: Nur Administratoren haben Zugriff auf diese Ansicht.' })}
+          {t('admin:access_denied', { defaultValue: 'Zutritt verweigert: Nur Administratoren haben Zugriff auf diese Ansicht.' })}
         </p>
       </div>
     );
@@ -109,28 +109,28 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
   const stats = [
     {
       id: 'db',
-      label: t('admin.status_db', { defaultValue: 'Status Datenbank' }),
+      label: t('admin:status_db', { defaultValue: 'Status Datenbank' }),
       value: systemStatus?.dbStatusText || 'Verbinde...',
       icon: Database,
       colorClass: systemStatus?.dbConnected ? 'text-green-400' : 'text-accent-orange'
     },
     {
       id: 'ai',
-      label: t('admin.status_ai_conn', { defaultValue: 'Status KI-Anbindung' }),
-      value: systemStatus?.aiStatusText || t('common.system_status_card.checking', { defaultValue: 'Prüfe...' }),
+      label: t('admin:status_ai_conn', { defaultValue: 'Status KI-Anbindung' }),
+      value: systemStatus?.aiStatusText || t('common:system_status_card.checking', { defaultValue: 'Prüfe...' }),
       icon: Brain,
       colorClass: systemStatus?.aiStatusText && systemStatus.aiStatusText.includes('Bereit') ? 'text-green-400' : 'text-accent-orange'
     },
     {
       id: 'mail',
-      label: t('admin.status_email_dispatch', { defaultValue: 'Status E-Mail Versand' }),
+      label: t('admin:status_email_dispatch', { defaultValue: 'Status E-Mail Versand' }),
       value: systemStatus?.emailStatusText || 'Lade...',
       icon: Mail,
       colorClass: systemStatus?.emailStatusText && systemStatus.emailStatusText.includes('Bereit') ? 'text-green-400' : 'text-slate-500'
     },
     {
       id: 'size',
-      label: t('admin.status_db_sizes', { defaultValue: 'Status Datenbankgrössen' }),
+      label: t('admin:status_db_sizes', { defaultValue: 'Status Datenbankgrössen' }),
       value: systemStatus?.dbSizeText || 'Berechne...',
       icon: Server,
       colorClass: 'text-accent-blue'
@@ -138,49 +138,49 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
   ];
 
   const adminTabs = [
-    { id: 'profile', label: t('admin.tabs.profile', { defaultValue: 'Admin-Profil' }), icon: User },
-    { id: 'users', label: t('admin.tabs.users', { defaultValue: 'Benutzerverwaltung' }), icon: Users },
-    { id: 'my_company', label: t('admin.tabs.my_company', { defaultValue: 'Mein Unternehmen' }), icon: Building2 },
+    { id: 'profile', label: t('admin:tabs.profile', { defaultValue: 'Admin-Profil' }), icon: User },
+    { id: 'users', label: t('admin:tabs.users', { defaultValue: 'Benutzerverwaltung' }), icon: Users },
+    { id: 'my_company', label: t('admin:tabs.my_company', { defaultValue: 'Mein Unternehmen' }), icon: Building2 },
     { 
       id: 'louis_config', 
-      label: t('admin.ai_settings.title', { defaultValue: 'LOUIS AI Config' }), 
+      label: t('admin:ai_settings.title', { defaultValue: 'LOUIS AI Config' }), 
       icon: Brain,
       subItems: [
-        { id: 'louis_config', label: t('admin.ai_settings.title', { defaultValue: 'Provider & RAG' }), icon: Brain },
-        { id: 'louis_memory', label: t('admin.ai_settings.memory_db_label', { defaultValue: 'Gedächtnis & Wissen' }), icon: Database },
-        { id: 'council_settings', label: t('admin.council_settings.tab_label', { defaultValue: 'LLM Council Config' }), icon: Users },
-        { id: 'louis_jobs', label: t('admin.ai_settings.jobs_label', { defaultValue: 'Agent-Jobs' }), icon: Clock },
-        { id: 'louis_governance', label: t('admin.ai_settings.governance_label', { defaultValue: 'Governance-Regeln' }), icon: ShieldCheck },
-        { id: 'louis_questions', label: t('admin.ai_settings.questions_label', { defaultValue: 'Rückfragen' }), icon: HelpCircle },
-        { id: 'louis_token_usage', label: t('admin.ai_settings.token_usage_label', { defaultValue: 'Token-Verbrauch' }), icon: Activity },
-        { id: 'louis_skills', label: t('admin.skills.tab_label', { defaultValue: 'Wissens-Skills' }), icon: BookOpen }
+        { id: 'louis_config', label: t('admin:ai_settings.title', { defaultValue: 'Provider & RAG' }), icon: Brain },
+        { id: 'louis_memory', label: t('admin:ai_settings.memory_db_label', { defaultValue: 'Gedächtnis & Wissen' }), icon: Database },
+        { id: 'council_settings', label: t('admin:council_settings_tab.title', { defaultValue: 'LLM Council Config' }), icon: Users },
+        { id: 'louis_jobs', label: t('admin:agent_jobs.title', { defaultValue: 'Agent-Jobs' }), icon: Clock },
+        { id: 'louis_governance', label: t('admin:governance_rules.title', { defaultValue: 'Governance-Regeln' }), icon: ShieldCheck },
+        { id: 'louis_questions', label: t('admin:ai_settings.questions_label', { defaultValue: 'Rückfragen' }), icon: HelpCircle },
+        { id: 'louis_token_usage', label: t('admin:token_usage_label', { defaultValue: 'Token-Verbrauch' }), icon: Activity },
+        { id: 'louis_skills', label: t('admin:skills.tab_label', { defaultValue: 'Wissens-Skills' }), icon: BookOpen }
       ]
     },
-    { id: 'louis_workflows', label: t('admin.workflows_tab.title', { defaultValue: 'LOUIS AI Workflows' }), icon: Cpu },
+    { id: 'louis_workflows', label: t('admin:workflows_tab.title', { defaultValue: 'LOUIS AI Workflows' }), icon: Cpu },
     { 
       id: 'notifications', 
-      label: t('admin.tabs.notifications', { defaultValue: 'Vorlagen' }), 
+      label: t('admin:tabs.notifications', { defaultValue: 'Vorlagen' }), 
       icon: FileText,
       subItems: [
-        { id: 'tpl_templates', label: t('admin.templates.tab_templates', { defaultValue: 'E-Mail-Vorlagen' }), icon: FileText },
-        { id: 'tpl_signatures', label: t('admin.templates.tab_signatures', { defaultValue: 'Signaturen' }), icon: Signature },
-        { id: 'tpl_invoice_texts', label: t('admin.templates.tab_invoice_texts', { defaultValue: 'Rechnungstexte' }), icon: FileText },
-        { id: 'tpl_invoice_items', label: t('admin.templates.tab_invoice_items', { defaultValue: 'Angebots- & Rechnungsposten' }), icon: List },
-        { id: 'tpl_offer_texts', label: t('admin.templates.tab_offer_texts', { defaultValue: 'Angebotstexte' }), icon: FileSpreadsheet }
+        { id: 'tpl_templates', label: t('admin:templates.tab_templates', { defaultValue: 'E-Mail-Vorlagen' }), icon: FileText },
+        { id: 'tpl_signatures', label: t('admin:templates.tab_signatures', { defaultValue: 'Signaturen' }), icon: Signature },
+        { id: 'tpl_invoice_texts', label: t('admin:templates.tab_invoice_texts', { defaultValue: 'Rechnungstexte' }), icon: FileText },
+        { id: 'tpl_invoice_items', label: t('admin:templates.tab_invoice_items', { defaultValue: 'Angebots- & Rechnungsposten' }), icon: List },
+        { id: 'tpl_offer_texts', label: t('admin:templates.tab_offer_templates', { defaultValue: 'Angebotstexte' }), icon: FileSpreadsheet }
       ]
     },
     { 
       id: 'settings', 
-      label: t('common.system_settings', { defaultValue: 'Systemeinstellungen' }), 
+      label: t('common:system_settings', { defaultValue: 'Systemeinstellungen' }), 
       icon: Settings,
       subItems: [
-        { id: 'settings', label: t('common.system_settings', { defaultValue: 'Systemeinstellungen' }), icon: Settings },
-        { id: 'data_portability', label: t('admin.tabs.data_portability', { defaultValue: 'Massenimport / -export' }), icon: FileSpreadsheet },
-        { id: 'connections', label: t('admin.tabs.connections', { defaultValue: 'Verbindungen' }), icon: Link }
+        { id: 'settings', label: t('common:system_settings', { defaultValue: 'Systemeinstellungen' }), icon: Settings },
+        { id: 'data_portability', label: t('admin:tabs.data_portability', { defaultValue: 'Massenimport / -export' }), icon: FileSpreadsheet },
+        { id: 'connections', label: t('admin:tabs.connections', { defaultValue: 'Verbindungen' }), icon: Link }
       ]
     },
-    { id: 'logs', label: t('admin.tabs.logs', { defaultValue: 'Audit-Protokolle' }), icon: Activity },
-    { id: 'licenses', label: t('admin.tabs.licenses', { defaultValue: 'Lizenzen & Credits' }), icon: ShieldCheck },
+    { id: 'logs', label: t('admin:tabs.logs', { defaultValue: 'Audit-Protokolle' }), icon: Activity },
+    { id: 'licenses', label: t('admin:tabs.licenses', { defaultValue: 'Lizenzen & Credits' }), icon: ShieldCheck },
     { id: 'plugins', label: t('admin:plugins.title', { defaultValue: 'UI-Plugins' }), icon: Puzzle },
   ];
 
@@ -201,11 +201,11 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
               <ShieldCheck className="text-accent-blue" size={20} />
             </div>
             <h2 className="text-[10px] font-black text-slate-600 uppercase tracking-[0.4em] font-display">
-              {t('admin.intelligence', { defaultValue: 'System-Intelligenz' })}
+              {t('admin:intelligence', { defaultValue: 'System-Intelligenz' })}
             </h2>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white font-display uppercase italic tracking-[0.05em] leading-none">
-            {t('admin.title', { defaultValue: 'Admin Panel' })}
+            {t('admin:title', { defaultValue: 'Admin Panel' })}
           </h1>
         </div>
       </div>
@@ -242,29 +242,29 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
         {[
           {
             id: 'telegram',
-            label: t('common.system_status_card.status_telegram', { defaultValue: 'Status Telegram' }),
-            value: systemStatus?.telegramStatusText || t('common.system_status_card.checking', { defaultValue: 'Prüfen...' }),
+            label: t('common:system_status_card.status_telegram', { defaultValue: 'Status Telegram' }),
+            value: systemStatus?.telegramStatusText || t('common:system_status_card.checking', { defaultValue: 'Prüfen...' }),
             connected: systemStatus?.telegramConnected ?? false,
             icon: Send,
           },
           {
             id: 'mcp',
-            label: t('common.system_status_card.status_mcp', { defaultValue: 'Status MCP' }),
-            value: systemStatus?.mcpStatusText || t('common.system_status_card.checking', { defaultValue: 'Prüfen...' }),
+            label: t('common:system_status_card.status_mcp', { defaultValue: 'Status MCP' }),
+            value: systemStatus?.mcpStatusText || t('common:system_status_card.checking', { defaultValue: 'Prüfen...' }),
             connected: systemStatus?.mcpConnected ?? false,
             icon: Cpu,
           },
           {
             id: 'rag',
-            label: t('common.system_status_card.status_rag', { defaultValue: 'Status RAG' }),
-            value: systemStatus?.ragStatusText || t('common.system_status_card.checking', { defaultValue: 'Prüfen...' }),
+            label: t('common:system_status_card.status_rag', { defaultValue: 'Status RAG' }),
+            value: systemStatus?.ragStatusText || t('common:system_status_card.checking', { defaultValue: 'Prüfen...' }),
             connected: systemStatus?.ragConnected ?? false,
             icon: Sparkles,
           },
           {
             id: 'stt',
-            label: t('common.system_status_card.status_stt', { defaultValue: 'Status STT' }),
-            value: systemStatus?.sttStatusText || t('common.system_status_card.disabled', { defaultValue: 'Deaktiviert' }),
+            label: t('common:system_status_card.status_stt', { defaultValue: 'Status STT' }),
+            value: systemStatus?.sttStatusText || t('common:system_status_card.disabled', { defaultValue: 'Deaktiviert' }),
             connected: systemStatus?.sttConnected ?? false,
             icon: Mic,
           },
@@ -303,7 +303,7 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
                 "w-1.5 h-1.5 rounded-full shrink-0", 
                 badge.connected ? "bg-emerald-400 animate-pulse" : "bg-slate-500"
               )} />
-              {badge.connected ? t('common.active', { defaultValue: 'Aktiv' }) : t('common.inactive', { defaultValue: 'Inaktiv' })}
+              {badge.connected ? t('common:active', { defaultValue: 'Aktiv' }) : t('common:inactive', { defaultValue: 'Inaktiv' })}
             </span>
           </div>
         ))}
@@ -448,8 +448,8 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
                 <div className="flex items-center gap-4 sm:gap-6 mb-6 sm:mb-8">
                   <div className="p-3 sm:p-5 bg-accent-orange/10 rounded-2xl border border-accent-orange/20 shadow-lg shadow-accent-orange/10"><Building2 className="text-accent-orange" size={28} /></div>
                   <div>
-                    <h3 className="text-2xl sm:text-4xl font-black text-white italic uppercase tracking-tighter font-display">{t('my_company.title')}</h3>
-                    <p className="text-slate-500 text-xs font-bold italic opacity-70 tracking-wider font-display uppercase">{t('my_company.description')}</p>
+                    <h3 className="text-2xl sm:text-4xl font-black text-white italic uppercase tracking-tighter font-display">{t('admin:my_company.title')}</h3>
+                    <p className="text-slate-500 text-xs font-bold italic opacity-70 tracking-wider font-display uppercase">{t('admin:my_company.description')}</p>
                   </div>
                 </div>
                 <MyCompanyForm />
@@ -465,8 +465,8 @@ export const Admin = ({ timezone, setTimezone, pluginAdminTabs, params }: { time
             {activeSubTab === 'logs' && (
               <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} className="bg-primary-light/30 border border-white/5 rounded-xl p-4 sm:p-8 lg:p-10 space-y-6 sm:space-y-8 shadow-inner">
                 <div>
-                  <h3 className="text-2xl sm:text-3xl font-black text-white mb-2 font-display uppercase italic tracking-tighter">{t('admin.tabs.logs', { defaultValue: 'Audit-Protokolle' })}</h3>
-                  <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest">{t('common.ai_audit', { defaultValue: 'AI Compliance Audit' })}</p>
+                  <h3 className="text-2xl sm:text-3xl font-black text-white mb-2 font-display uppercase italic tracking-tighter">{t('admin:tabs.logs', { defaultValue: 'Audit-Protokolle' })}</h3>
+                  <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest">{t('common:ai_audit', { defaultValue: 'AI Compliance Audit' })}</p>
                 </div>
                 <AuditLogTable logs={auditLogs} />
               </motion.div>

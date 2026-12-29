@@ -1,3 +1,7 @@
+## 🚀 Release v2.2.3: Verwaltungsbereich zweisprachig
+
+Mit **2.2.3** ist der gesamte Verwaltungsbereich vollständig zweisprachig. Alle Beschriftungen, Menüpunkte und Formulare folgen jetzt durchgängig der gewählten Sprache — auf Deutsch und Englisch. Was zuvor stellenweise nur auf Englisch erschien, erscheint jetzt korrekt in der jeweils gewählten Sprache.
+
 ## 🚀 Release v2.2.2: Abgesicherter Stand
 
 Mit **2.2.2** sind die letzten behebbaren Sicherheitsmeldungen abgearbeitet. Damit ist der Sicherheitsbestand des Produkts vollständig aktuell.

@@ -2,6 +2,10 @@
 
 Alle wesentlichen Änderungen pro Version. Format basiert auf [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.3] — 2026-12-29
+
+- **Bedienung:** Der Verwaltungsbereich ist jetzt vollständig zweisprachig. Alle Beschriftungen, Menüpunkte und Formulare folgen durchgängig der gewählten Sprache (Deutsch/Englisch) — zuvor blieben einzelne Bereiche unübersetzt.
+
 ## [2.2.2] — 2026-12-28
 
 - **Sicherheit:** Sicherheitsmeldung in einem internen Baustein behoben.

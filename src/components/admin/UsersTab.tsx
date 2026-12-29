@@ -384,7 +384,7 @@ export const UsersTab = () => {
                             <button
                               onClick={() => openEditForm(user)}
                               className="p-2 text-slate-400 hover:text-white hover:bg-white/5 rounded-xl transition-all"
-                              title={t('common:edit') || 'Bearbeiten'}
+                              title={t('common:edit')}
                             >
                               <Edit size={16} />
                             </button>
@@ -396,7 +396,7 @@ export const UsersTab = () => {
                                   ? 'text-slate-700 cursor-not-allowed opacity-30' 
                                   : 'text-rose-500/80 hover:text-rose-400 hover:bg-rose-500/5'
                               }`}
-                              title={t('common:delete') || 'Löschen'}
+                              title={t('common:delete')}
                             >
                               <Trash2 size={16} />
                             </button>

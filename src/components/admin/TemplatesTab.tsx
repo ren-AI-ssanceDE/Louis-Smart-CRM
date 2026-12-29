@@ -813,7 +813,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
               ? t('templates.title_invoice_texts', { defaultValue: 'Rechnungstexte' })
               : activeSubSection === 'invoice_items'
               ? t('templates.title_invoice_items', { defaultValue: 'Rechnungspositionen' })
-              : t('templates.title_offer_texts', { defaultValue: 'Angebotstexte' })}
+              : t('templates.title_offer_templates', { defaultValue: 'Angebotstexte' })}
           </h3>
           <p className="text-slate-500 text-xs font-bold italic opacity-70 tracking-wider font-display uppercase">
             {activeSubSection === 'templates' 
@@ -824,7 +824,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
               ? t('templates.desc_invoice_texts', { defaultValue: 'Vorlagen für Einleitungstext & Abschlusssatz verwalten' })
               : activeSubSection === 'invoice_items'
               ? t('templates.desc_invoice_items', { defaultValue: 'Vorlagen für häufig genutzte Rechnungsposten verwalten' })
-              : t('templates.desc_offer_texts', { defaultValue: 'Vorlagen für Einleitungstext & Abschlusssatz bei Angeboten verwalten' })}
+              : t('templates.desc_offer_templates', { defaultValue: 'Vorlagen für Einleitungstext & Abschlusssatz bei Angeboten verwalten' })}
           </p>
         </div>
 
@@ -884,7 +884,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
               }`}
             >
               <FileSpreadsheet size={14} />
-              {t('templates.tab_offer_texts', { defaultValue: 'Angebotstexte' })}
+              {t('templates.tab_offer_templates', { defaultValue: 'Angebotstexte' })}
             </button>
           </div>
         )}
@@ -903,7 +903,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                 ? t('templates.saved_invoice_texts', { defaultValue: 'Gespeicherte Rechnungstexte' })
                 : activeSubSection === 'invoice_items'
                 ? t('templates.saved_invoice_items', { defaultValue: 'Gespeicherte Posten-Vorlagen' })
-                : t('templates.saved_offer_texts', { defaultValue: 'Gespeicherte Angebotstexte' })}
+                : t('templates.saved_offer_templates', { defaultValue: 'Gespeicherte Angebotstexte' })}
             </h4>
             {!isEditing && (
               <button
@@ -1228,8 +1228,8 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
               // offer_texts
               offerTexts.length === 0 ? (
                 <div className="border border-dashed border-white/5 bg-primary-light/5 py-12 text-center rounded-xl">
-                  <p className="text-slate-500 italic text-xs font-bold font-display uppercase tracking-widest">{t('templates.none_offer_texts', { defaultValue: 'Keine Angebotstexte gefunden' })}</p>
-                  <p className="text-slate-600 text-[10px] mt-1">{t('templates.none_offer_texts_desc', { defaultValue: 'Erstellen Sie Ihre erste Vorlage für Angebotseinleitung oder -schlusssatz.' })}</p>
+                  <p className="text-slate-500 italic text-xs font-bold font-display uppercase tracking-widest">{t('templates.none_offer_templates', { defaultValue: 'Keine Angebotstexte gefunden' })}</p>
+                  <p className="text-slate-600 text-[10px] mt-1">{t('templates.none_offer_templates_desc', { defaultValue: 'Erstellen Sie Ihre erste Vorlage für Angebotseinleitung oder -schlusssatz.' })}</p>
                 </div>
               ) : (
                 offerTexts.map((it) => (
@@ -1463,7 +1463,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                             onClick={() => {
                               const currentText = editorRef.current ? editorRef.current.innerHTML : templateBody;
                               setAiFieldId('template_body');
-                              setAiContext('E-Mail Vorlage Haupttext');
+                              setAiContext(t('admin:templates.ai_context_email_body'));
                               setAiValue(currentText || '');
                             }}
                             className="p-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300 rounded-lg transition-colors flex items-center gap-1.5 ml-auto text-[9px] font-black uppercase tracking-widest font-display cursor-pointer"
@@ -2115,14 +2115,14 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                   {/* Internal Name */}
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest font-display ml-2">
-                      {t('templates.input_offer_text_name', { defaultValue: 'Name der Vorlage (Intern)' })} <span className="text-accent-orange">*</span>
+                      {t('templates.input_offer_template_name', { defaultValue: 'Name der Vorlage (Intern)' })} <span className="text-accent-orange">*</span>
                     </label>
                     <input 
                       type="text" 
                       value={offerTextName}
                       onChange={(e) => setOfferTextName(e.target.value)}
                       className="w-full bg-primary-dark/60 border border-white/10 rounded-xl px-6 py-4 text-white font-bold focus:outline-none focus:border-accent-blue transition-colors text-sm"
-                      placeholder={t('templates.input_offer_text_name_placeholder', { defaultValue: 'z.B. Standard Einleitung' }) || ''}
+                      placeholder={t('templates.input_offer_template_name_placeholder', { defaultValue: 'z.B. Standard Einleitung' }) || ''}
                       required
                     />
                   </div>
@@ -2130,7 +2130,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                   {/* Text-Typ */}
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest font-display ml-2">
-                      {t('templates.input_offer_text_type', { defaultValue: 'Verwendungsart' })} <span className="text-accent-orange">*</span>
+                      {t('templates.input_offer_template_type', { defaultValue: 'Verwendungsart' })} <span className="text-accent-orange">*</span>
                     </label>
                     <select
                       value={offerTextTypeCode}
@@ -2146,7 +2146,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center ml-2">
                       <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest font-display">
-                        {t('templates.input_offer_text_body', { defaultValue: 'Textinhalt' })} <span className="text-accent-orange">*</span>
+                        {t('templates.input_offer_template_body', { defaultValue: 'Textinhalt' })} <span className="text-accent-orange">*</span>
                       </label>
                     </div>
 
@@ -2219,8 +2219,8 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                       className="w-full min-h-[250px] max-h-[400px] overflow-y-auto bg-primary-dark/60 border border-white/10 rounded-b-xl px-6 py-6 text-white text-sm focus:outline-none focus:border-accent-blue transition-colors custom-scrollbar"
                       style={{ outline: 'none' }}
                       data-placeholder={offerTextTypeCode === 'introductory' 
-                        ? t('templates.input_offer_text_body_intro_placeholder', { defaultValue: 'Sehr geehrte Damen und Herren, anbei erhalten Sie unser Angebot...' })
-                        : t('templates.input_offer_text_body_closing_placeholder', { defaultValue: 'Dieses Angebot ist freibleibend. Wir freuen uns auf Ihren Auftrag.' })
+                        ? t('templates.input_offer_template_body_intro_placeholder', { defaultValue: 'Sehr geehrte Damen und Herren, anbei erhalten Sie unser Angebot...' })
+                        : t('templates.input_offer_template_body_closing_placeholder', { defaultValue: 'Dieses Angebot ist freibleibend. Wir freuen uns auf Ihren Auftrag.' })
                       }
                     />
                   </div>
@@ -2264,7 +2264,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                       className="px-6 py-3.5 bg-accent-blue text-white rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center gap-2 hover:scale-105 active:scale-95 transition-all shadow-lg shadow-accent-blue/20"
                     >
                       <Check size={14} />
-                      {t('templates.save_offer_text', { defaultValue: 'Angebotstext speichern' })}
+                      {t('templates.save_offer_template', { defaultValue: 'Angebotstext speichern' })}
                     </button>
                   </div>
                 </form>
@@ -2375,7 +2375,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
             : deleteTargetType === 'invoice_text'
             ? t('templates.delete_title_invoice_text', { defaultValue: 'Rechnungstext-Vorlage löschen' })
             : deleteTargetType === 'offer_text'
-            ? t('templates.delete_title_offer_text', { defaultValue: 'Angebotstext-Vorlage löschen' })
+            ? t('templates.delete_title_offer_template', { defaultValue: 'Angebotstext-Vorlage löschen' })
             : t('templates.delete_title_invoice_item', { defaultValue: 'Rechnungsposten-Vorlage löschen' })
         }
         size="md"
@@ -2397,7 +2397,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
                   : deleteTargetType === 'invoice_text'
                   ? t('templates.delete_confirm_invoice_text')
                   : deleteTargetType === 'offer_text'
-                  ? t('templates.delete_confirm_offer_text', { defaultValue: 'Sind Sie sicher, dass Sie diese Angebotstext-Vorlage unwiderruflich löschen möchten?' })
+                  ? t('templates.delete_confirm_offer_template', { defaultValue: 'Sind Sie sicher, dass Sie diese Angebotstext-Vorlage unwiderruflich löschen möchten?' })
                   : t('templates.delete_confirm_invoice_item')}
                 {deleteTargetName && (
                   <span className="block mt-2 font-mono text-accent-orange font-black text-sm truncate bg-primary-dark/40 px-3 py-1.5 rounded-lg border border-white/5">
@@ -2508,7 +2508,7 @@ export const TemplatesTab = ({ initialSection }: TemplatesTabProps = {}) => {
           {/* List of existing Categories */}
           <div className="space-y-2">
             <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest font-display ml-2">
-              {t('templates.saved_categories', { defaultValue: 'Existierende Kategorien' })}
+              {t('templates.manage_categories_title', { defaultValue: 'Existierende Kategorien' })}
             </label>
             <div className="space-y-2 max-h-[250px] overflow-y-auto custom-scrollbar pr-1">
               {itemCategories.length === 0 ? (

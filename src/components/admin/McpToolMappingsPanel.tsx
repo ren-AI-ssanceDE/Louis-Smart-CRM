@@ -44,7 +44,7 @@ export const McpToolMappingsPanel: React.FC = () => {
   const handleSaveMapping = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedToolId) {
-      toast.error('Bitte ein MCP Tool auswählen.');
+      toast.error(t('admin:mcp_tool_mappings.toast_select_tool'));
       return;
     }
 
@@ -53,7 +53,7 @@ export const McpToolMappingsPanel: React.FC = () => {
       try {
         parsedFieldMappings = JSON.parse(fieldMappingsJson);
       } catch {
-        toast.error('Feld-Zuordnungen müssen valides JSON sein.');
+        toast.error(t('admin:mcp_tool_mappings.toast_field_mappings_invalid'));
         return;
       }
     }
@@ -66,26 +66,26 @@ export const McpToolMappingsPanel: React.FC = () => {
         field_mappings: parsedFieldMappings,
         is_primary: isPrimary
       });
-      toast.success('Tool Mapping gespeichert!');
+      toast.success(t('admin:mcp_tool_mappings.toast_saved'));
       refetchMappings();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Fehler beim Speichern');
+      toast.error(err instanceof Error ? err.message : t('admin:mcp_tool_mappings.toast_save_error'));
     }
   };
 
   const handleDeleteMapping = async (id: string) => {
     try {
       await deleteMappingMutation.mutateAsync({ id_uuid: id });
-      toast.success('Mapping gelöscht');
+      toast.success(t('admin:mcp_tool_mappings.toast_deleted'));
       refetchMappings();
     } catch (err) {
-      toast.error('Fehler beim Löschen');
+      toast.error(t('admin:mcp_tool_mappings.toast_delete_error'));
     }
   };
 
   const handleRunTest = async () => {
     if (!testToolId) {
-      toast.error('Bitte ein Tool zum Testen wählen.');
+      toast.error(t('admin:mcp_tool_mappings.toast_select_test_tool'));
       return;
     }
 
@@ -94,7 +94,7 @@ export const McpToolMappingsPanel: React.FC = () => {
       try {
         parsedArgs = JSON.parse(testArgsJson);
       } catch {
-        toast.error('Test-Argumente müssen valides JSON sein.');
+        toast.error(t('admin:mcp_tool_mappings.toast_test_args_invalid'));
         return;
       }
     }
@@ -107,12 +107,12 @@ export const McpToolMappingsPanel: React.FC = () => {
       });
       setTestResult(res);
       if (res.success) {
-        toast.success(`Tool erfolgreich ausgeführt (${res.execution_time_ms}ms)`);
+        toast.success(t('admin:mcp_tool_mappings.toast_executed', { ms: res.execution_time_ms }));
       } else {
-        toast.error(`Ausführung fehlgeschlagen: ${res.error}`);
+        toast.error(t('admin:mcp_tool_mappings.toast_exec_failed', { error: res.error }));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Testausführung fehlgeschlagen');
+      toast.error(err instanceof Error ? err.message : t('admin:mcp_tool_mappings.toast_test_failed'));
     }
   };
 
@@ -122,10 +122,10 @@ export const McpToolMappingsPanel: React.FC = () => {
       <div>
         <h4 className="text-xl font-black text-white uppercase tracking-tight font-display flex items-center gap-3">
           <Layers className="text-accent-orange" size={24} />
-          CRM Domain Tool Mappings &amp; Test Center
+          {t('admin:mcp_tool_mappings.title')}
         </h4>
         <p className="text-xs text-slate-400 mt-1">
-          Verknüpfen Sie entdeckte MCP-Tools mit spezifischen CRM-Aktionen (z.B. Kalender, E-Mail Sync, Dokumentenextraktion) für das Dual-Use Prinzip in UI und KI.
+          {t('admin:mcp_tool_mappings.desc')}
         </p>
       </div>
 
@@ -134,44 +134,44 @@ export const McpToolMappingsPanel: React.FC = () => {
         <form onSubmit={handleSaveMapping} className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-4">
           <h5 className="text-xs font-black text-white uppercase tracking-wider font-display flex items-center gap-2">
             <Plus size={14} className="text-accent-orange" />
-            Neues Domain Mapping Erstellen
+            {t('admin:mcp_tool_mappings.new_mapping_title')}
           </h5>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                Ziel CRM Domain *
+                {t('admin:mcp_tool_mappings.target_domain_label')}
               </label>
               <select
                 value={targetDomain}
                 onChange={(e) => setTargetDomain(e.target.value as any)}
                 className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-accent-orange font-mono"
               >
-                <option value="contacts">Kontakte &amp; Ansprechpartner</option>
-                <option value="companies">Unternehmen</option>
-                <option value="invoices">Rechnungen &amp; e-Invoicing</option>
-                <option value="offers">Angebote</option>
-                <option value="documents">Dokumente &amp; Knowledge Vault</option>
-                <option value="tasks">Aufgaben &amp; Kanban Deals</option>
-                <option value="calendar">Kalender &amp; Termine</option>
-                <option value="external_api">Externe APIs / Workflows</option>
+                <option value="contacts">{t('admin:mcp_tool_mappings.domain_contacts')}</option>
+                <option value="companies">{t('admin:mcp_tool_mappings.domain_companies')}</option>
+                <option value="invoices">{t('admin:mcp_tool_mappings.domain_invoices')}</option>
+                <option value="offers">{t('admin:mcp_tool_mappings.domain_offers')}</option>
+                <option value="documents">{t('admin:mcp_tool_mappings.domain_documents')}</option>
+                <option value="tasks">{t('admin:mcp_tool_mappings.domain_tasks')}</option>
+                <option value="calendar">{t('admin:mcp_tool_mappings.domain_calendar')}</option>
+                <option value="external_api">{t('admin:mcp_tool_mappings.domain_external_api')}</option>
               </select>
             </div>
 
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                Aktions Typ *
+                {t('admin:mcp_tool_mappings.action_type_label')}
               </label>
               <select
                 value={actionType}
                 onChange={(e) => setActionType(e.target.value)}
                 className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-accent-orange font-mono"
               >
-                <option value="search">Search (Suche)</option>
-                <option value="query">Query (Abfrage)</option>
-                <option value="sync">Sync (Synchronisation)</option>
-                <option value="create">Create (Anlegen)</option>
-                <option value="update">Update (Bearbeiten)</option>
+                <option value="search">{t('admin:mcp_tool_mappings.action_search')}</option>
+                <option value="query">{t('admin:mcp_tool_mappings.action_query')}</option>
+                <option value="sync">{t('admin:mcp_tool_mappings.action_sync')}</option>
+                <option value="create">{t('admin:mcp_tool_mappings.action_create')}</option>
+                <option value="update">{t('admin:mcp_tool_mappings.action_update')}</option>
                 <option value="custom_action">Custom Action</option>
               </select>
             </div>
@@ -179,14 +179,14 @@ export const McpToolMappingsPanel: React.FC = () => {
 
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-              Zugewiesenes MCP Tool *
+              {t('admin:mcp_tool_mappings.tool_label')}
             </label>
             <select
               value={selectedToolId}
               onChange={(e) => setSelectedToolId(e.target.value)}
               className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-accent-orange font-mono"
             >
-              <option value="">-- MCP Tool Auswählen --</option>
+              <option value="">{t('admin:mcp_tool_mappings.select_tool_placeholder')}</option>
               {discoveredTools?.map((t) => (
                 <option key={t.id_uuid} value={t.id_uuid}>
                   {t.normalized_tool_name} ({t.original_tool_name})
@@ -197,7 +197,7 @@ export const McpToolMappingsPanel: React.FC = () => {
 
           <div className="space-y-1">
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-              Feld-Mapping (CRM Key &rarr; MCP Tool Arg Key)
+              {t('admin:mcp_tool_mappings.field_mapping_label')}
             </label>
             <textarea
               rows={3}
@@ -215,7 +215,7 @@ export const McpToolMappingsPanel: React.FC = () => {
               onChange={(e) => setIsPrimary(e.target.checked)}
               className="rounded border-white/20 text-accent-orange focus:ring-0 bg-black/40"
             />
-            <span className="text-xs text-slate-300 font-medium">Primäres Tool für diese Aktion</span>
+            <span className="text-xs text-slate-300 font-medium">{t('admin:mcp_tool_mappings.primary_tool_label')}</span>
           </label>
 
           <button
@@ -224,21 +224,21 @@ export const McpToolMappingsPanel: React.FC = () => {
             className="w-full px-4 py-2.5 rounded-xl bg-accent-orange hover:bg-accent-orange/90 text-white text-xs font-black uppercase tracking-wider font-display transition-all flex items-center justify-center gap-2"
           >
             {saveMappingMutation.isPending && <Loader2 size={14} className="animate-spin" />}
-            Mapping Speichern
+            {t('admin:mcp_tool_mappings.save_btn')}
           </button>
         </form>
 
         {/* Existing Mappings List */}
         <div className="space-y-3">
           <h5 className="text-xs font-black text-slate-400 uppercase tracking-widest font-display">
-            Aktive Domain Mappings ({mappings?.length || 0})
+            {t('admin:mcp_tool_mappings.active_mappings_title', { count: mappings?.length || 0 })}
           </h5>
 
           {isMappingsLoading ? (
-            <div className="text-xs text-slate-500 py-4 font-mono">Lade Mappings...</div>
+            <div className="text-xs text-slate-500 py-4 font-mono">{t('admin:mcp_tool_mappings.loading')}</div>
           ) : !mappings || mappings.length === 0 ? (
             <div className="p-6 rounded-2xl bg-black/20 border border-white/5 text-center text-xs text-slate-500 font-mono italic">
-              Noch keine Domain-Mappings vorhanden.
+              {t('admin:mcp_tool_mappings.empty')}
             </div>
           ) : (
             <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1">
@@ -271,7 +271,7 @@ export const McpToolMappingsPanel: React.FC = () => {
                       type="button"
                       onClick={() => handleDeleteMapping(m.id_uuid!)}
                       className="p-2 text-slate-400 hover:text-rose-400 transition-colors"
-                      title="Mapping entfernen"
+                      title={t('admin:mcp_tool_mappings.remove_tooltip')}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -287,21 +287,21 @@ export const McpToolMappingsPanel: React.FC = () => {
       <div className="pt-6 border-t border-white/5 space-y-4">
         <h5 className="text-xs font-black text-white uppercase tracking-wider font-display flex items-center gap-2">
           <Play size={14} className="text-accent-orange" />
-          Live Test Center für externe MCP Tools
+          {t('admin:mcp_tool_mappings.test_center_title')}
         </h5>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-3 p-4 rounded-xl bg-black/30 border border-white/5">
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                MCP Tool Auswählen
+                {t('admin:mcp_tool_mappings.test_tool_label')}
               </label>
               <select
                 value={testToolId}
                 onChange={(e) => setTestToolId(e.target.value)}
                 className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-accent-orange font-mono"
               >
-                <option value="">-- Tool Auswählen --</option>
+                <option value="">{t('admin:mcp_tool_mappings.test_tool_placeholder')}</option>
                 {discoveredTools?.map((t) => (
                   <option key={t.id_uuid} value={t.id_uuid}>
                     {t.normalized_tool_name}
@@ -312,7 +312,7 @@ export const McpToolMappingsPanel: React.FC = () => {
 
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display">
-                Test Argumente (JSON)
+                {t('admin:mcp_tool_mappings.test_args_label')}
               </label>
               <textarea
                 rows={4}
@@ -330,7 +330,7 @@ export const McpToolMappingsPanel: React.FC = () => {
               className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider font-display transition-all flex items-center justify-center gap-2"
             >
               {executeToolMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-              Tool Testen
+              {t('admin:mcp_tool_mappings.test_btn')}
             </button>
           </div>
 
@@ -338,14 +338,14 @@ export const McpToolMappingsPanel: React.FC = () => {
           <div className="p-4 rounded-xl bg-black/50 border border-white/5 space-y-2 flex flex-col justify-between">
             <div>
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-display block mb-2">
-                Ausführungsergebnis
+                {t('admin:mcp_tool_mappings.test_result_title')}
               </span>
 
               {testResult ? (
                 <div className="space-y-2 font-mono text-[11px]">
                   <div className="flex items-center justify-between">
                     <span className={`font-bold uppercase ${testResult.success ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {testResult.success ? 'Erfolgreich' : 'Fehler'}
+                      {testResult.success ? t('admin:mcp_tool_mappings.test_success') : t('admin:mcp_tool_mappings.test_error')}
                     </span>
                     <span className="text-slate-400">{testResult.execution_time_ms} ms</span>
                   </div>
@@ -362,7 +362,7 @@ export const McpToolMappingsPanel: React.FC = () => {
                 </div>
               ) : (
                 <p className="text-xs text-slate-600 font-mono italic">
-                  Wählen Sie ein Tool aus und klicken Sie auf &quot;Tool Testen&quot;, um die Rückgabe zu prüfen.
+                  {t('admin:mcp_tool_mappings.test_select_hint')}
                 </p>
               )}
             </div>
