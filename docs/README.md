@@ -2,7 +2,7 @@
 
 > **Louis Smart CRM** ist eine CRM- und Rechnungssoftware mit eingebautem KI-Assistenten — für kleine und mittlere Unternehmen, die Kundenbeziehungen verwalten, rechtskonforme E-Rechnungen erstellen und Arbeitsabläufe automatisieren möchten.
 >
-> Letzte Aktualisierung: Dezember 2026 · [Zur Wiki-Übersicht](#-wiki-übersicht)
+> Letzte Aktualisierung: Dezember 2026 · [Zur Wiki-Übersicht](#-wiki-übersicht) · 🇬🇧 [English documentation](en/README.md)
 
 ---
 
