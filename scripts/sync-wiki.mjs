@@ -7,6 +7,8 @@
 // synchronisiert werden. Dieses Skript:
 //   1. Kopiert jede docs/Readme-*.md in das Wiki-Repo (Namens-Mapping:
 //      "Readme X.md" → "X.md", Leerzeichen→-, & → -&-)
+//   1b. Kopiert die englische Doku docs/en/*.md als Wiki-Seiten "EN-<Titel>.md"
+//      (Links werden auf Wiki-Ziele umgeschrieben, Bilder auf raw.githubusercontent)
 //   2. Löscht verwaiste Wiki-Seiten (z. B. die alte MCP.md nach dem Merge)
 //   3. Pusht die Änderungen ins Wiki-Repo
 //
@@ -33,6 +35,51 @@ function toWikiName(docFile) {
   return name + ".md";
 }
 
+// --- Englische Doku (docs/en/*.md) → Wiki-Seiten EN-<Titel>.md ----------------
+const EN_DIR = path.join(DOCS_DIR, "en");
+const REPO_WEB = "https://github.com/ren-AI-ssanceDE/Louis-Smart-CRM";
+const RAW_MAIN = "https://raw.githubusercontent.com/ren-AI-ssanceDE/Louis-Smart-CRM/main";
+const EN_ACRONYMS = { mcp: "MCP", gdpr: "GDPR", ui: "UI", sdk: "SDK", stt: "STT", i18n: "i18n", ai: "AI", e: "E" };
+const EN_SMALL = new Set(["and", "of", "the", "to", "for", "a", "an", "in", "on"]);
+
+function enWikiName(slug) {
+  const parts = slug.replace(/\.md$/, "").split("-");
+  const out = parts.map((p, i) => {
+    const l = p.toLowerCase();
+    if (EN_ACRONYMS[l]) return EN_ACRONYMS[l];
+    if (i > 0 && EN_SMALL.has(l)) return l;
+    return p.charAt(0).toUpperCase() + p.slice(1);
+  });
+  return "EN-" + out.join("-") + ".md";
+}
+
+// Link-Ziele fuer die Wiki-Kopie umschreiben (Wiki-Seiten sind flach, Bilder brauchen absolute URLs)
+function wikiTargetForEn(url, enFiles, deFiles) {
+  if (/^(https?:|mailto:|#)/.test(url)) return null;
+  const clean = url.split("#")[0];
+  if (!clean) return null;
+  let dec = clean;
+  try { dec = decodeURIComponent(clean); } catch { /* keep raw */ }
+  if (dec.startsWith("../assets/")) return `${RAW_MAIN}/docs/${dec.slice(3)}`;
+  if (dec.startsWith("../")) {
+    const base = dec.slice(3);
+    if (base === "hermes-integration.md") return "hermes-integration";
+    if (base === "README.md") return "Home";
+    if (deFiles.has(base)) return toWikiName(base).replace(/\.md$/, "");
+    return `${REPO_WEB}/blob/main/docs/${encodeURI(base)}`;
+  }
+  if (enFiles.has(dec)) return enWikiName(dec).replace(/\.md$/, "");
+  return null;
+}
+
+function rewriteEnForWiki(text, enFiles, deFiles) {
+  return text.replace(/\]\(([^)\s]+)\)/g, (m, url) => {
+    const target = wikiTargetForEn(url, enFiles, deFiles);
+    // Klammern im Ziel maskieren, sonst bricht die Markdown-Link-Klammer (z. B. Model-Context-Protocol-(MCP))
+    return target ? `](${target.replace(/\(/g, "%28").replace(/\)/g, "%29")})` : m;
+  });
+}
+
 function run(cmd, opts = {}) {
   console.log(`  $ ${cmd}`);
   if (DRY) return "";
@@ -56,7 +103,7 @@ function main() {
   const docFiles = fs.readdirSync(DOCS_DIR).filter((f) => f.endsWith(".md"));
   const synced = [];
   for (const docFile of docFiles) {
-    if (docFile === "README.md" || docFile === "Releases.md" || docFile === "intro.md" || docFile === "voice.md") {
+    if (docFile === "README.md" || docFile === "Releases.md" || docFile === "intro.md") {
       // REGEL (2026-08-22, Stefan): Die README/Home.md wird NICHT mehr vom Sync aktualisiert.
       // Die Readme gestaltet Stefan selbst; einzige erlaubte Änderung durch den Agent:
       // die Versionsnummer im Einleitungssatz. Home.md bleibt unangetastet.
@@ -72,10 +119,27 @@ function main() {
     synced.push({ docFile, wikiName });
   }
 
+  // 2b. Englische Readmes (docs/en/*.md) → Wiki-Seiten EN-<Titel>.md
+  const enSynced = [];
+  if (fs.existsSync(EN_DIR)) {
+    const deFiles = new Set(
+      docFiles.filter((f) => f !== "README.md" && f !== "Releases.md" && f !== "intro.md")
+    );
+    const enFiles = new Set(fs.readdirSync(EN_DIR).filter((f) => f.endsWith(".md")));
+    for (const enFile of [...enFiles].sort()) {
+      const wikiName = enWikiName(enFile);
+      if (!DRY) {
+        const text = rewriteEnForWiki(fs.readFileSync(path.join(EN_DIR, enFile), "utf-8"), enFiles, deFiles);
+        fs.writeFileSync(path.join(WIKI_DIR, wikiName), text, "utf-8");
+      }
+      enSynced.push({ enFile, wikiName });
+    }
+  }
+
   // 3. Verwaiste Wiki-Seiten löschen (existieren nicht mehr als Readme)
   //    Ausnahme: Home.md, _Sidebar.md (Wiki-Infrastruktur)
   const wikiFiles = DRY ? [] : fs.readdirSync(WIKI_DIR).filter((f) => f.endsWith(".md"));
-  const activeWikiNames = new Set(synced.map((s) => s.wikiName));
+  const activeWikiNames = new Set([...synced.map((s) => s.wikiName), ...enSynced.map((s) => s.wikiName)]);
   const orphans = (DRY ? ["MCP.md"] : wikiFiles).filter(
     (f) => !activeWikiNames.has(f) && f !== "Home.md" && f !== "_Sidebar.md" && f !== "Home"
   );
@@ -83,6 +147,10 @@ function main() {
   console.log(`\n📄 ${synced.length} Readmes → Wiki (${DRY ? "geplant" : "kopiert"}):`);
   for (const s of synced) {
     console.log(`   ✅ ${s.docFile} → ${s.wikiName}`);
+  }
+  if (enSynced.length > 0) {
+    console.log(`\n🌐 ${enSynced.length} englische Readmes → Wiki (${DRY ? "geplant" : "kopiert"}):`);
+    for (const s of enSynced) console.log(`   ✅ en/${s.enFile} → ${s.wikiName}`);
   }
 
   if (orphans.length > 0) {
@@ -106,6 +174,28 @@ function main() {
     }
   } else {
     console.log("\n🗑️  Keine verwaisten Wiki-Seiten.");
+  }
+
+  // 3b. Sidebar: englischen Abschnitt pflegen (idempotent, ersetzt vorhandenen Abschnitt)
+  if (!DRY && enSynced.length > 0) {
+    const sidebarPath = path.join(WIKI_DIR, "_Sidebar.md");
+    if (fs.existsSync(sidebarPath)) {
+      let sidebar = fs.readFileSync(sidebarPath, "utf-8").replace(/\r\n/g, "\n");
+      const marker = "\n## English\n";
+      const cut = sidebar.indexOf(marker);
+      if (cut >= 0) sidebar = sidebar.slice(0, cut);
+      const ordered = [...enSynced].sort((a, b) =>
+        a.wikiName === "EN-README.md" ? -1 : b.wikiName === "EN-README.md" ? 1 : a.wikiName.localeCompare(b.wikiName)
+      );
+      const lines = ordered.map((s) => {
+        const page = s.wikiName.replace(/\.md$/, "");
+        const label = page.replace(/^EN-/, "");
+        return `* [${label}](${page})`;
+      });
+      sidebar = sidebar.replace(/\s+$/, "") + "\n" + marker + "\n" + lines.join("\n") + "\n";
+      fs.writeFileSync(sidebarPath, sidebar, "utf-8");
+      console.log(`\n🧭 _Sidebar.md: English-Abschnitt mit ${enSynced.length} Links geschrieben`);
+    }
   }
 
   // 4. Commit + Push (nur bei echten Änderungen)
