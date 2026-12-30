@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ren-AI-ssanceDE/Louis-Smart-CRM/releases/tag/2.2.3">v2.2.3</a> ·
+  <a href="https://github.com/ren-AI-ssanceDE/Louis-Smart-CRM/releases/tag/2.2.4">v2.2.4</a> ·
   <a href="https://github.com/ren-AI-ssanceDE/Louis-Smart-CRM/wiki">Documentation</a> ·
   <a href="docs/en/ui-plugin-sdk.md">Plugin SDK</a> ·
   <a href="docs/hermes-integration.md">MCP Guide</a> ·

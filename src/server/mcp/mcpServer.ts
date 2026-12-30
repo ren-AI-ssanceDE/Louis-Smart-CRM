@@ -16,6 +16,8 @@ import {
   UpdateContactArgsZodSchema,
 } from "../ai/tools/types.js";
 import { executeListCompanies, executeListContacts, executeListInvoices, resolveKanbanColumn } from "../ai/tools/crm.js";
+import { mapInvoiceDates } from "../ai/tools/dateMappers.js";
+export { mapInvoiceDates };
 import {
   executeListNotes, executeCreateNoteDraft, executeUpdateNote, executeDeleteNote,
   executeGetKanbanBoardDetails, executeCreateKanbanBoard, executeUpdateKanbanCard, executeDeleteKanbanCard,
@@ -31,6 +33,7 @@ import { executeListMailDrafts, executeApproveMailDraft } from "../ai/tools/mess
 import { executeGetTemplates } from "../ai/tools/templates.js";
 import { orchestrator } from "../ai/orchestrator.js";
 import { runCouncilDeliberation } from "../council/councilEngine.js";
+import { isCrmPluginTool } from "../plugins/crmToolSource.js";
 import crypto from "node:crypto";
 
 /**
@@ -948,27 +951,15 @@ function checkMcpToolScope(name: string, ctx: McpContext): void {
 // -----------------------------------------------------------------------------
 // Tool Execution Router
 // -----------------------------------------------------------------------------
-const INVOICE_DATE_KEYS = ["issue_date", "service_date", "due_date"] as const;
-const INVOICE_TIMESTAMP_KEYS = ["created_at_utc", "updated_at_utc"] as const;
-export function mapInvoiceDates<T extends Record<string, unknown>>(row: T): T {
-  const mapped = { ...row };
-  for (const key of INVOICE_DATE_KEYS) {
-    const v = mapped[key];
-    if (v instanceof Date) {
-      (mapped as Record<string, unknown>)[key] = v.toISOString().slice(0, 10);
-    }
-  }
-  for (const key of INVOICE_TIMESTAMP_KEYS) {
-    const v = mapped[key];
-    if (v instanceof Date) {
-      (mapped as Record<string, unknown>)[key] = v.toISOString();
-    }
-  }
-  return mapped;
-}
 
-async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: McpContext): Promise<unknown> {
-  checkMcpToolScope(name, ctx);
+// Der Werkzeug-Switch selbst — ohne Scope-Pruefung. Die Scope-Pruefung
+// (API-Key) sitzt ausschliesslich in executeMcpTool (Pfad /api/mcp); der Plugin-Pfad
+// ruft ueber executeCrmToolForPlugin und ist durch die Plugin-Freigabe autorisiert.
+async function runMcpToolSwitch(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: { tenantId: string; userId: string }
+): Promise<unknown> {
   const tenantId = ctx.tenantId || "1";
 
   switch (name) {
@@ -2070,6 +2061,27 @@ async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: 
     default:
       throw new Error(`Unknown MCP Tool: ${name}`);
   }
+}
+
+// API-Key-Pfad: Scope-/Tool-Berechtigungen zuerst, dann derselbe Switch.
+async function executeMcpTool(name: string, args: Record<string, unknown>, ctx: McpContext): Promise<unknown> {
+  checkMcpToolScope(name, ctx);
+  return await runMcpToolSwitch(name, args, ctx);
+}
+
+// Ausfuehrung eines CRM-Werkzeugs ueber den Plugin-Pfad. Autorisierung ist
+// die Plugin-Freigabe (Aktivierung + Zustimmung), wie bei verbundenen MCP-Anbindungen.
+// Fail-closed: nur Namen aus dem CRM-Katalog; tenantId kommt vom Aufrufer (Session).
+export async function executeCrmToolForPlugin(
+  tenantId: string,
+  userId: string,
+  name: string,
+  args: Record<string, unknown>
+): Promise<unknown> {
+  if (!isCrmPluginTool(name)) {
+    throw new Error(`Unknown CRM Tool: ${name}`);
+  }
+  return await runMcpToolSwitch(name, args, { tenantId, userId });
 }
 
 // -----------------------------------------------------------------------------

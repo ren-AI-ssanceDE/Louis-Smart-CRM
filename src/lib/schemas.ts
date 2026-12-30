@@ -359,6 +359,9 @@ export const LouisAiConfigSchema = z.object({
   mcp_stdio_max_sessions: z.number().int().min(1).max(50).nullable().optional(),
   // Grenze fuer den Speicher eines UI-Plugins in Bytes (NULL = unbegrenzt).
   ui_plugin_storage_limit_bytes: z.number().int().positive().nullable().optional(),
+  // CRM-Werkzeuge fuer UI-Plugins — Lesen (NULL = an) und Schreiben (NULL = aus).
+  ui_plugin_crm_read_tools_enabled: z.boolean().nullable().optional(),
+  ui_plugin_crm_write_tools_enabled: z.boolean().nullable().optional(),
   react_keep_last_results: z.number().int().min(1).max(10).nullable().optional(),
   react_compaction_from_iteration: z.number().int().min(2).max(20).nullable().optional(),
   early_exit_after_tools: z.number().int().min(1).max(20).nullable().optional(),

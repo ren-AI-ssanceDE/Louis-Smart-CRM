@@ -265,6 +265,14 @@ Die entscheidenden Werte für `ctx.callTool(server, tool, args)` sind die **echt
 
 Die tatsächlichen Namen und Pflicht-Argumente stehen in der Anbindungs-Verwaltung (Admin) bzw. in der Datenbank-Tabelle der erkannten Tools. Falsche Namen oder fehlende Pflicht-Argumente erzeugen nur die generische Plugin-Meldung „Abfrage fehlgeschlagen" — der echte Grund steht im System-Protokoll.
 
+### 5.4 CRM-Daten: der Servername `Louis CRM`
+
+Neben den verbundenen Anbindungen stehen die **CRM-eigenen Werkzeuge** unter dem festen Servernamen `Louis CRM` bereit — z. B. Firmen, Kontakte, Rechnungen, Angebote, Kanban-Boards, Wissensvault, Notizen, Vorlagen und Mail-Entwürfe. Sie werden wie jede andere Quelle über `ctx.callTool` angesprochen, etwa `ctx.callTool("Louis CRM", "crm_list_invoices", { limit: 50 })`.
+
+* **Lesen und Schreiben — zwei Schalter:** Der Administrator entscheidet in den Erweiterungs-Einstellungen getrennt, ob Erweiterungen CRM-Daten lesen und ob sie sie ändern dürfen (Anlegen, Ändern, Löschen, Senden). Standard: Lesen freigegeben, Schreiben gesperrt. Ein ausgeschalteter Bereich erscheint nicht im Werkzeugverzeichnis; Aufrufe daraus schlagen fehl. Zusätzlich braucht jede Erweiterung Aktivierung und Zustimmung.
+* **Fester Name:** `Louis CRM` ist für verbundene Anbindungen reserviert und kann als Servername nicht vergeben werden.
+* **Mandantenbindung:** Jeder Aufruf sieht ausschließlich die Daten des angemeldeten Mandanten — der Mandant wird nie aus Werkzeug-Argumenten gelesen.
+
 ## 6. Storage & i18n
 
 * **Storage:** `await ctx.storage.get("schlüssel")`, `await ctx.storage.set("schlüssel", wert)`,

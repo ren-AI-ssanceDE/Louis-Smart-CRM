@@ -34,6 +34,15 @@ export function PluginsTab() {
   // Werkzeugverzeichnis der Oberflaeche — eine Abfrage, die alle Eintraege teilen.
   const { data: verfuegbareWerkzeuge } = trpc.listPluginTools.useQuery();
   const [limitValue, setLimitValue] = useState<string>("");
+  // Zwei Schalter: CRM-Werkzeuge fuer Erweiterungen (kommen aus der KI-Konfiguration).
+  const { data: crmTools } = trpc.getPluginCrmTools.useQuery();
+  const setCrmTools = trpc.setPluginCrmTools.useMutation({
+    onSuccess: () => {
+      utils.getPluginCrmTools.invalidate();
+      // Das Werkzeugverzeichnis haengt an denselben Schaltern — mitziehen.
+      utils.listPluginTools.invalidate();
+    }
+  });
   const setLimit = trpc.setPluginStorageLimit.useMutation({
     onSuccess: () => utils.getPluginStorageLimit.invalidate()
   });
@@ -70,17 +79,23 @@ export function PluginsTab() {
       setGeneratedSource(data.source);
       utils.listUiPlugins.invalidate();
     },
-    onError: () => setBuilderError(true)
+    onError: (err) => {
+      // Kennwert not_feasible = keine passende Datenquelle; eigene Warnung.
+      if (err.message === "not_feasible") setBuilderNotFeasible(true);
+      else setBuilderError(true);
+    }
   });
 
   const [builderPrompt, setBuilderPrompt] = useState("");
   const [builderArea, setBuilderArea] = useState<"page" | "dashboardCard" | "adminTab">("page");
   const [generatedSource, setGeneratedSource] = useState<string | null>(null);
   const [builderError, setBuilderError] = useState(false);
+  const [builderNotFeasible, setBuilderNotFeasible] = useState(false);
 
   const submitGenerate = () => {
     if (!builderPrompt.trim()) return;
     setBuilderError(false);
+    setBuilderNotFeasible(false);
     generate.mutate({ prompt: builderPrompt.trim(), area: builderArea });
   };
 
@@ -112,7 +127,12 @@ export function PluginsTab() {
       setCompileError(null);
       setAgentSuccess(true);
     },
-    onError: (err) => setCompileError(err.message)
+    onError: (err) =>
+      setCompileError(
+        err.message === "not_feasible"
+          ? t('admin:plugins.builder.not_feasible', { defaultValue: 'Für diese Beschreibung ist keine passende Datenquelle verfügbar. Es wurde nichts gespeichert.' })
+          : err.message
+      )
   });
 
   const openEditor = async (plugin: UiPluginListItem) => {
@@ -244,6 +264,11 @@ export function PluginsTab() {
             {t('admin:plugins.builder.error', { defaultValue: 'Plugin konnte nicht generiert werden.' })}
           </div>
         )}
+        {builderNotFeasible && (
+          <div className="text-xs text-amber-300">
+            {t('admin:plugins.builder.not_feasible', { defaultValue: 'Für diese Beschreibung ist keine passende Datenquelle verfügbar. Es wurde nichts gespeichert.' })}
+          </div>
+        )}
       </div>
 
       <div className="p-4 rounded-xl border border-white/10 bg-white/5 flex flex-wrap items-end gap-3">
@@ -276,6 +301,44 @@ export function PluginsTab() {
           <span className="text-xs text-slate-400">
             {t('admin:plugins.storage_limit.unavailable', { defaultValue: 'Keine Konfiguration vorhanden.' })}
           </span>
+        )}
+      </div>
+
+      <div className="p-4 rounded-xl border border-white/10 bg-white/5 space-y-3">
+        <div className="text-xs font-bold text-slate-300">
+          {t('admin:plugins.crm_tools.title', { defaultValue: 'CRM-Werkzeuge für Erweiterungen' })}
+        </div>
+        <p className="text-[11px] text-slate-500">
+          {t('admin:plugins.crm_tools.hint', { defaultValue: 'Gilt für Firmen, Kontakte, Rechnungen, Angebote, Kanban, Vault, Notizen und Vorlagen. Jede Erweiterung braucht zusätzlich Aktivierung und Zustimmung.' })}
+        </p>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={crmTools?.read !== false}
+            disabled={setCrmTools.isPending || !crmTools}
+            onChange={(e) => setCrmTools.mutate({ read: e.target.checked })}
+            className="mt-0.5 h-4 w-4 accent-accent-orange"
+          />
+          <span className="text-xs text-slate-300">
+            {t('admin:plugins.crm_tools.read', { defaultValue: 'CRM-Daten lesen erlauben' })}
+          </span>
+        </label>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={crmTools?.write === true}
+            disabled={setCrmTools.isPending || !crmTools}
+            onChange={(e) => setCrmTools.mutate({ write: e.target.checked })}
+            className="mt-0.5 h-4 w-4 accent-accent-orange"
+          />
+          <span className="text-xs text-slate-300">
+            {t('admin:plugins.crm_tools.write', { defaultValue: 'CRM-Daten ändern erlauben' })}
+          </span>
+        </label>
+        {setCrmTools.isError && (
+          <p className="text-xs text-slate-400">
+            {t('admin:plugins.crm_tools.failed', { defaultValue: 'Einstellung konnte nicht gespeichert werden.' })}
+          </p>
         )}
       </div>
 

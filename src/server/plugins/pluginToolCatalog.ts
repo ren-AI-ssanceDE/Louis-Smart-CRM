@@ -1,4 +1,5 @@
 import { pool, isUsingFallback, fallbackStore } from "../db.js";
+import { listCrmPluginTools } from "./crmToolSource.js";
 
 // EIN Verzeichnis der fuer die Oberflaeche freigegebenen MCP-Werkzeuge.
 // Builder und SDK lesen daraus, damit beide dieselbe Wahrheit sehen.
@@ -17,7 +18,57 @@ export interface PluginToolInfo {
   array_args: string[];
 }
 
+// Zwei Schalter fuer die CRM-Werkzeuge im Werkzeugverzeichnis der Oberflaeche.
+// Der Administrator entscheidet getrennt ueber LESEN und SCHREIBEN. NULL oder kein Eintrag
+// heisst Default: Lesen an, Schreiben aus. Eine Einstellung, kein Festwert.
+export interface PluginCrmToolSwitches {
+  read: boolean;
+  write: boolean;
+}
+
+async function readCrmToolSwitches(tenantId: string): Promise<PluginCrmToolSwitches> {
+  if (isUsingFallback) {
+    const list = fallbackStore.louisAiConfig || [];
+    const record = list.find((c) => c.tenant_id === tenantId) ?? list.find((c) => c.tenant_id === "1");
+    return {
+      read: record?.ui_plugin_crm_read_tools_enabled !== false,
+      write: record?.ui_plugin_crm_write_tools_enabled === true
+    };
+  }
+  const res = await pool.query(
+    `SELECT ui_plugin_crm_read_tools_enabled AS read_enabled,
+            ui_plugin_crm_write_tools_enabled AS write_enabled
+       FROM sys_integrations_louis_ai_config
+      WHERE tenant_id = $1 OR tenant_id = '1'
+      ORDER BY CASE WHEN tenant_id = $1 THEN 0 ELSE 1 END
+      LIMIT 1`,
+    [tenantId]
+  );
+  return {
+    read: res.rows[0]?.read_enabled !== false,
+    write: res.rows[0]?.write_enabled === true
+  };
+}
+
+export async function getPluginCrmToolSwitches(tenantId: string): Promise<PluginCrmToolSwitches> {
+  return await readCrmToolSwitches(tenantId);
+}
+
+function sortTools(a: PluginToolInfo, b: PluginToolInfo): number {
+  return a.server_name.localeCompare(b.server_name) || a.tool_name.localeCompare(b.tool_name);
+}
+
 export async function listPluginToolsForUi(tenantId: string): Promise<PluginToolInfo[]> {
+  const external = await listExternalPluginTools(tenantId);
+  const switches = await readCrmToolSwitches(tenantId);
+  const crm: PluginToolInfo[] = [];
+  if (switches.read) crm.push(...listCrmPluginTools("read"));
+  if (switches.write) crm.push(...listCrmPluginTools("write"));
+  if (crm.length === 0) return external.sort(sortTools);
+  return [...external, ...crm].sort(sortTools);
+}
+
+async function listExternalPluginTools(tenantId: string): Promise<PluginToolInfo[]> {
   if (isUsingFallback) {
     const servers = (fallbackStore.mcp_external_servers || []) as unknown as Array<Record<string, unknown>>;
     const tools = (fallbackStore.mcp_discovered_tools || []) as unknown as Array<Record<string, unknown>>;
@@ -29,10 +80,7 @@ export async function listPluginToolsForUi(tenantId: string): Promise<PluginTool
       if (!srv) continue;
       out.push(toPluginToolInfo(t, srv));
     }
-    return out.sort(
-      (a, b) =>
-        a.server_name.localeCompare(b.server_name) || a.tool_name.localeCompare(b.tool_name)
-    );
+    return out;
   }
 
   const res = await pool.query(

@@ -17,6 +17,28 @@ export interface PluginBuildResult {
   source: string;
 }
 
+export interface BuilderCoverage {
+  ok: boolean;
+  missing: string[];
+}
+
+// Die Beschreibung laesst sich mit keiner verfuegbaren Datenquelle erfuellen.
+// Der Router bricht damit ab, ohne etwas zu speichern; die Flaeche zeigt eine Warnung.
+export class PluginNotFeasibleError extends Error {
+  readonly missing: string[];
+  constructor(missing: string[]) {
+    super("Die Beschreibung ist mit den verfuegbaren Datenquellen nicht erfuellbar.");
+    this.name = "PluginNotFeasibleError";
+    this.missing = missing;
+  }
+}
+
+const COVERAGE_RULE = `## Datenquelle pruefen (Pflicht)
+- Pruefe ZUERST, ob eine der aufgefuehrten Datenquellen (Server/Werkzeug) die Beschreibung fachlich erfuellt.
+- Erfuellt KEINE Quelle die Beschreibung, setze im JSON "coverage": { "ok": false, "missing": ["Stichwort", "..."] } und baue KEINE Ersatzloesung mit einer anderen Quelle.
+- Sonst "coverage": { "ok": true, "missing": [] }.
+- Verwende NIEMALS eine Quelle mit anderem Zweck als Ersatz (z. B. eine E-Mail-Suche fuer Rechnungen, wenn eine Rechnungsquelle aufgefuehrt ist).`;
+
 const BUILDER_AREAS: UiPluginArea[] = ["page", "dashboardCard", "adminTab"];
 const MAX_ATTEMPTS = 3; // 1 Hauptlauf + 2 Auto-Fix-Retries
 
@@ -123,6 +145,8 @@ register({
   component: Page
 });
 
+${COVERAGE_RULE}
+
 ## MCP-Tools (fuer ctx.callTool)
 Nutze AUSSCHLIESSLICH diese realen Server-/Tool-Namen und beachte Pflicht-Argumente.
 `.trim();
@@ -157,6 +181,7 @@ Antworte mit exakt diesem JSON-Objekt (source = der komplette Plugin-Code als St
   "version": "1.0.0",
   "description": "Kurzbeschreibung",
   "capabilities": ["mcp:Server-Name:tool-name", "..."],
+  "coverage": { "ok": true, "missing": [] },
   "area": "${area}",
   "source": "import { ... } from \\"louis-plugin-sdk\\"; ..."
 }
@@ -219,12 +244,28 @@ function extractJsonObject(text: string): Record<string, unknown> | null {
   return null;
 }
 
-export function parseGeneratedResult(text: string): { manifest: PluginManifest; source: string } | null {
+export interface ParsedGeneratedResult {
+  manifest: PluginManifest;
+  source: string;
+  coverage: BuilderCoverage;
+}
+
+export function parseGeneratedResult(text: string): ParsedGeneratedResult | null {
   const obj = extractJsonObject(text);
   if (!obj) return null;
 
   const source = typeof obj.source === "string" ? obj.source.trim() : "";
   if (!source) return null;
+
+  // coverage ist Pflicht — fehlt es oder ist es falsch geformt, ist der Versuch
+  // ungueltig (der Retry-Hinweis fordert das Feld an).
+  const rawCoverage = obj.coverage;
+  if (!rawCoverage || typeof rawCoverage !== "object" || Array.isArray(rawCoverage)) return null;
+  const cov = rawCoverage as Record<string, unknown>;
+  if (typeof cov.ok !== "boolean") return null;
+  const missing = Array.isArray(cov.missing)
+    ? cov.missing.filter((m): m is string => typeof m === "string")
+    : [];
 
   const rawManifest = {
     id: obj.id,
@@ -238,7 +279,15 @@ export function parseGeneratedResult(text: string): { manifest: PluginManifest; 
   const validation = validateManifest(rawManifest);
   if (!validation.ok) return null;
 
-  return { manifest: validation.manifest, source };
+  return { manifest: validation.manifest, source, coverage: { ok: cov.ok, missing } };
+}
+
+// Jede deklarierte oder aus dem Code extrahierte Capability muss auf eine
+// tatsaechlich aufgeführte Datenquelle zeigen. Grenze: erkennt nur String-Literale in
+// callTool("...","..."); dynamisch gebaute Namen faengt der Aufrufpfad zur Laufzeit ab.
+function unknownCapabilities(capabilities: string[], tools: BuilderToolInfo[]): string[] {
+  const known = new Set(tools.map((t) => `mcp:${t.server_name}:${t.tool_name}`));
+  return capabilities.filter((c) => !known.has(c));
 }
 
 // Generiert Plugin-Code + Manifest aus einer Beschreibung. Wirft bei endgültigem
@@ -278,8 +327,12 @@ export async function generatePluginSource(
 
     const parsed = parseGeneratedResult(text);
     if (!parsed) {
-      lastError = "Antwort war kein gültiges JSON mit den Feldern id/name/source.";
+      lastError = "Antwort war kein gültiges JSON mit den Feldern id/name/source/coverage.";
       continue;
+    }
+    // Keine passende Datenquelle — sofort abbrechen, keine Ersatzquelle, kein Retry.
+    if (!parsed.coverage.ok) {
+      throw new PluginNotFeasibleError(parsed.coverage.missing);
     }
 
     const compiled = await compilePluginSource(parsed.source, `${parsed.manifest.id}.tsx`);
@@ -291,6 +344,13 @@ export async function generatePluginSource(
 
     // P3: Capabilities deterministisch aus den ctx.callTool-Aufrufen ableiten (Merge mit LLM-Deklaration).
     const capabilities = mergeCapabilities(parsed.manifest.capabilities, extractCapabilities(parsed.source));
+    // Jede Capability muss auf eine aufgeführte Datenquelle zeigen.
+    const unknown = unknownCapabilities(capabilities, tools);
+    if (unknown.length > 0) {
+      lastError = `Unbekannte Datenquelle(n): ${unknown.join(", ")}. Erlaubt sind nur die aufgeführten Server/Tools.`;
+      lastPayload = parsed;
+      continue;
+    }
     return { manifest: { ...parsed.manifest, capabilities }, source: parsed.source };
   }
 
@@ -331,6 +391,7 @@ valides JSON-Objekt zurück (keine Markdown-Backticks, keine Erklärung außerha
   IMMER als Array uebergeben (z. B. current: ["temperature_2m", "weather_code"]). Ein
   kommagetrennter String (current: "temperature_2m,weather_code") ist FALSCH und wird vom
   Server abgelehnt.
+${COVERAGE_RULE}
 `.trim();
 }
 
@@ -367,6 +428,7 @@ Antworte mit exakt diesem JSON-Objekt:
 - "version": semver (string)
 - "description": Kurzbeschreibung (string oder null)
 - "capabilities": Array von "mcp:<Server>:<Tool>"-Strings
+- "coverage": { "ok": true, "missing": [] } (Pflicht; ok=false mit Stichworten, wenn keine aufgeführte Datenquelle die Anweisung erfüllen kann — dann keine Ersatzquelle bauen)
 - "area": der Bereich als String ("page", "dashboardCard" oder "adminTab")
 - "source": der komplette, überarbeitete Plugin-Code als EIN String
 `.trim();
@@ -410,8 +472,12 @@ export async function editPluginSource(
 
     const parsed = parseGeneratedResult(text);
     if (!parsed) {
-      lastError = "Antwort war kein gültiges JSON mit den Feldern id/name/source.";
+      lastError = "Antwort war kein gültiges JSON mit den Feldern id/name/source/coverage.";
       continue;
+    }
+    // Keine passende Datenquelle — sofort abbrechen, keine Ersatzquelle, kein Retry.
+    if (!parsed.coverage.ok) {
+      throw new PluginNotFeasibleError(parsed.coverage.missing);
     }
 
     if (parsed.manifest.id !== currentManifest.id) {
@@ -428,6 +494,13 @@ export async function editPluginSource(
     }
 
     const capabilities = mergeCapabilities(parsed.manifest.capabilities, extractCapabilities(parsed.source));
+    // Jede Capability muss auf eine aufgeführte Datenquelle zeigen.
+    const unknown = unknownCapabilities(capabilities, tools);
+    if (unknown.length > 0) {
+      lastError = `Unbekannte Datenquelle(n): ${unknown.join(", ")}. Erlaubt sind nur die aufgeführten Server/Tools.`;
+      lastPayload = parsed;
+      continue;
+    }
     return { manifest: { ...parsed.manifest, capabilities }, source: parsed.source };
   }
 

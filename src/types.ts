@@ -369,6 +369,9 @@ export interface LouisAiConfig {
   mcp_stdio_max_sessions?: number | null;
   // Grenze fuer den Speicher eines UI-Plugins in Bytes (null = unbegrenzt).
   ui_plugin_storage_limit_bytes?: number | null;
+  // CRM-Werkzeuge fuer UI-Plugins — Lesen (null = an) und Schreiben (null = aus).
+  ui_plugin_crm_read_tools_enabled?: boolean | null;
+  ui_plugin_crm_write_tools_enabled?: boolean | null;
  // Phase 7 (Parität): MCP-Registry & Subagent (NULL = Backend-Default, Regel 12)
   mcp_refresh_interval_s?: number | null;
   subtask_timeout_s?: number | null;

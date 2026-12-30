@@ -15,12 +15,14 @@ import {
   McpToolExecutionResultSchema,
   PluginErrorReportSchema
 } from "../../lib/schemas.js";
-import { UiPlugin } from "../../types.js";
+import { UiPlugin, McpToolExecutionResult } from "../../types.js";
 import { listPluginManifests, getPluginDirectory, validateManifest, PluginManifest } from "../plugins/pluginRegistry.js";
 import { compilePluginSource } from "../plugins/pluginCompiler.js";
-import { generatePluginSource, editPluginSource, extractCapabilities, PluginBuildResult } from "../plugins/pluginBuilder.js";
+import { generatePluginSource, editPluginSource, extractCapabilities, PluginBuildResult, PluginNotFeasibleError } from "../plugins/pluginBuilder.js";
 import { McpClientEngine } from "../mcp/mcpClientEngine.js";
-import { listPluginToolsForUi } from "../plugins/pluginToolCatalog.js";
+import { listPluginToolsForUi, getPluginCrmToolSwitches } from "../plugins/pluginToolCatalog.js";
+import { CRM_PLUGIN_SERVER_NAME, isCrmPluginTool, crmPluginToolMode } from "../plugins/crmToolSource.js";
+import { executeCrmToolForPlugin } from "../mcp/mcpServer.js";
 import fs from "fs";
 import path from "path";
 
@@ -112,6 +114,47 @@ async function resolvePluginToolFromDb(tenantId: string, server: string, tool: s
     [server, tool, tenantId]
   );
   return res.rows.length > 0 ? res.rows[0].id_uuid : null;
+}
+
+// Ausfuehrung eines CRM-Werkzeugs fuer ein freigegebenes Plugin.
+// Die Freigabe des Plugins (Aktivierung + Zustimmung) hat der Aufrufer bereits geprueft;
+// hier entscheidet der jeweilige Schalter (Lesen / Schreiben) und die Werkzeugliste.
+// Antwort in derselben Huelle wie bei verbundenen Anbindungen (result.content), Fehler
+// generisch — der Grund bleibt im Serverprotokoll.
+async function callCrmPluginTool(
+  tenantId: string,
+  userId: string,
+  tool: string,
+  args: Record<string, unknown>
+): Promise<McpToolExecutionResult> {
+  const started = Date.now();
+  const envelope = (success: boolean, result: unknown, error: string | null): McpToolExecutionResult => ({
+    success,
+    result,
+    error,
+    execution_time_ms: Date.now() - started,
+    server_name: CRM_PLUGIN_SERVER_NAME
+  });
+
+  try {
+    if (!isCrmPluginTool(tool)) {
+      throw new Error(`Unknown CRM Tool: ${tool}`);
+    }
+    const mode = crmPluginToolMode(tool);
+    const switches = await getPluginCrmToolSwitches(tenantId);
+    if (mode === "read" && !switches.read) {
+      throw new Error(`CRM read tools are disabled for plugins: ${tool}`);
+    }
+    if (mode === "write" && !switches.write) {
+      throw new Error(`CRM write tools are disabled for plugins: ${tool}`);
+    }
+    const data = await executeCrmToolForPlugin(tenantId, userId, tool, args);
+    const text = typeof data === "string" ? data : JSON.stringify(data);
+    return envelope(true, { content: [{ type: "text", text }] }, null);
+  } catch (err) {
+    console.error(`[callPluginTool] CRM-Werkzeug ${tool} fehlgeschlagen:`, err);
+    return envelope(false, null, "Der Aufruf ist fehlgeschlagen.");
+  }
 }
 
 async function upsertPlugin(
@@ -769,6 +812,59 @@ export const uiPluginsRouter = router({
       return { ok: (res.rowCount ?? 0) > 0 };
     }),
 
+  // Zwei Schalter fuer die CRM-Werkzeuge im Werkzeugverzeichnis der
+  // Oberflaeche — der Administrator entscheidet getrennt ueber Lesen und Schreiben.
+  // Eigener Lese-/Schreibweg (Muster Speichergrenze): er schreibt NUR diese Spalten.
+  getPluginCrmTools: adminProcedure
+    .output(z.object({ read: z.boolean(), write: z.boolean() }))
+    .query(async ({ ctx }) => {
+      const tenantId = ctx.tenantId || "1";
+      return await getPluginCrmToolSwitches(tenantId);
+    }),
+
+  setPluginCrmTools: adminProcedure
+    .input(z.object({ read: z.boolean().optional(), write: z.boolean().optional() }))
+    .output(z.object({ ok: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      const tenantId = ctx.tenantId || "1";
+      if (input.read === undefined && input.write === undefined) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Keine Einstellung uebergeben." });
+      }
+      if (isUsingFallback) {
+        const list = fallbackStore.louisAiConfig || [];
+        const record = list.find((c) => c.tenant_id === tenantId) ?? list.find((c) => c.tenant_id === "1");
+        if (!record) return { ok: false };
+        if (input.read !== undefined) record.ui_plugin_crm_read_tools_enabled = input.read;
+        if (input.write !== undefined) record.ui_plugin_crm_write_tools_enabled = input.write;
+        saveFallbackStore();
+        return { ok: true };
+      }
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+      if (input.read !== undefined) {
+        sets.push(`ui_plugin_crm_read_tools_enabled = $${idx++}`);
+        values.push(input.read);
+      }
+      if (input.write !== undefined) {
+        sets.push(`ui_plugin_crm_write_tools_enabled = $${idx++}`);
+        values.push(input.write);
+      }
+      values.push(tenantId);
+      const res = await pool.query(
+        `UPDATE sys_integrations_louis_ai_config
+            SET ${sets.join(", ")}
+          WHERE id_uuid = (
+            SELECT id_uuid FROM sys_integrations_louis_ai_config
+             WHERE tenant_id = $${idx} OR tenant_id = '1'
+             ORDER BY CASE WHEN tenant_id = $${idx} THEN 0 ELSE 1 END
+             LIMIT 1
+          )`,
+        values
+      );
+      return { ok: (res.rowCount ?? 0) > 0 };
+    }),
+
   callPluginTool: protectedProcedure
     .input(
       z.object({
@@ -784,6 +880,11 @@ export const uiPluginsRouter = router({
       // Der Werkzeugpfad ist kein offener Proxy — ohne aktive
       // Freigabe des aufrufenden Plugins wird nichts ausgefuehrt.
       await assertPluginUsable(tenantId, input.plugin_id);
+      // CRM-Werkzeuge unter dem reservierten Servernamen — Ausfuehrung ueber
+      // den CRM-Werkzeug-Switch (kein Umweg ueber die externe Anbindung). Kein Fallback.
+      if (input.server === CRM_PLUGIN_SERVER_NAME) {
+        return await callCrmPluginTool(tenantId, ctx.session?.user?.id ?? "", input.tool, input.args);
+      }
       const toolId = isUsingFallback
         ? resolvePluginToolFromStore(tenantId, input.server, input.tool)
         : await resolvePluginToolFromDb(tenantId, input.server, input.tool);
@@ -813,6 +914,12 @@ export const uiPluginsRouter = router({
       try {
         result = await generatePluginSource(tenantId, input.prompt, area);
       } catch (err) {
+        // Keine passende Datenquelle — nichts wird gespeichert; die Flaeche
+        // zeigt ihre eigene Warnung (Kennwert not_feasible). Fehlende Themen nur ins Log.
+        if (err instanceof PluginNotFeasibleError) {
+          console.warn("[generatePlugin] Beschreibung nicht erfuellbar; fehlende Daten:", err.missing.join(", "));
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "not_feasible" });
+        }
         console.error("[generatePlugin] Generierung fehlgeschlagen:", err);
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Plugin konnte nicht generiert werden." });
       }
@@ -878,6 +985,10 @@ export const uiPluginsRouter = router({
       try {
         result = await editPluginSource(tenantId, currentManifest, source, input.prompt);
       } catch (err) {
+        if (err instanceof PluginNotFeasibleError) {
+          console.warn("[editPlugin] Beschreibung nicht erfuellbar; fehlende Daten:", err.missing.join(", "));
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "not_feasible" });
+        }
         console.error("[editPlugin] Bearbeitung fehlgeschlagen:", err);
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Plugin konnte nicht bearbeitet werden." });
       }

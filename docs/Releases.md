@@ -1,3 +1,9 @@
+## 🚀 Release v2.2.4: CRM-Funktionen für eigene Oberflächen
+
+Mit **2.2.4** stehen die CRM-Funktionen auch eigenen Oberflächen zur Verfügung: Lesen und Schreiben lassen sich getrennt freigeben, und der Builder weist darauf hin, wenn keine passende Datenquelle verfügbar ist. Außerdem reicht die Rechnungsliste Datum und Betrag wieder korrekt durch.
+
+**Was sich verbessert:** Monats-Auswertungen in eigenen Oberflächen zeigen jetzt vollständige Beträge über alle Monate — zuvor blieben die Beträge leer und das Rechnungsdatum ging verloren.
+
 ## 🚀 Release v2.2.3: Verwaltungsbereich zweisprachig
 
 Mit **2.2.3** ist der gesamte Verwaltungsbereich vollständig zweisprachig. Alle Beschriftungen, Menüpunkte und Formulare folgen jetzt durchgängig der gewählten Sprache — auf Deutsch und Englisch. Was zuvor stellenweise nur auf Englisch erschien, erscheint jetzt korrekt in der jeweils gewählten Sprache.

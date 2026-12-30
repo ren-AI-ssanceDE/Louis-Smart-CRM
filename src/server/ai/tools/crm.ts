@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { isOpenInvoiceStatus, normalizeInvoiceStatus } from "../../../lib/documentStatus.js";
 import { pool, isUsingFallback, fallbackStore, saveFallbackStore, logAuditEvent, cleanDbRow, cleanLigatureHacksFromValue } from "../../db.js";
+import { mapInvoiceDates } from "./dateMappers.js";
 import { 
   CreateInvoiceArgsZodSchema, 
   CreateCompanyArgsZodSchema, 
@@ -1192,7 +1193,7 @@ export async function executeListInvoices(
     `;
     const dataRes = await pool.query(dataSql, queryParams);
 
-    const cleanedRows = dataRes.rows.map((r) => cleanLigatureHacksFromValue(cleanDbRow(r)));
+    const cleanedRows = dataRes.rows.map((r) => cleanLigatureHacksFromValue(mapInvoiceDates(cleanDbRow(r))));
     const formattedItems = cleanedRows.map((r) => formatInvoiceForAiContext(r, detail_level));
 
     return createToolSuccess({

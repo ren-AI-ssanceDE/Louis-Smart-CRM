@@ -15,6 +15,7 @@ import {
   McpChatProfileSchema
 } from "../../lib/schemas.js";
 import { McpClientEngine, listMcpApprovalRequests, decideMcpApprovalRequest, applyToolFilters } from "../mcp/mcpClientEngine.js";
+import { isReservedCrmServerName } from "../plugins/crmToolSource.js";
 import {
   listChatProfiles,
   createChatProfile,
@@ -216,6 +217,9 @@ export const mcpClientRouter = router({
     .output(McpExternalServerSchema)
     .mutation(async ({ input, ctx }) => {
       const tenantId = ctx.tenantId || "1";
+      if (isReservedCrmServerName(input.server_name)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Servername ist reserviert." });
+      }
       const idUuid = uuidv4();
       const now = new Date().toISOString();
 
@@ -368,6 +372,9 @@ export const mcpClientRouter = router({
     .mutation(async ({ input, ctx }) => {
       const tenantId = ctx.tenantId || "1";
       const { id_uuid, data } = input;
+      if (typeof data.server_name === "string" && isReservedCrmServerName(data.server_name)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Servername ist reserviert." });
+      }
       const now = new Date().toISOString();
 
       if (isUsingFallback) {
@@ -738,6 +745,9 @@ export const mcpClientRouter = router({
       const preset = MCP_PRESETS_CATALOG.find((p) => p.id === input.presetId);
       if (!preset) {
         throw new Error(`MCP Preset with ID '${input.presetId}' not found`);
+      }
+      if (isReservedCrmServerName(input.displayName)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Dieser Servername ist reserviert." });
       }
 
       // S28: PRE-Config vollständig übernehmen — keine stillen Ergänzungen, keine

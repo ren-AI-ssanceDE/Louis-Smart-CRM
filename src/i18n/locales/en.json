@@ -873,6 +873,13 @@
         "failed": "The limit could not be saved.",
         "unavailable": "No configuration available."
       },
+      "crm_tools": {
+        "title": "CRM tools for extensions",
+        "hint": "Applies to companies, contacts, invoices, offers, kanban, vault, notes and templates. Every extension still needs activation and consent.",
+        "read": "Allow reading CRM data",
+        "write": "Allow changing CRM data",
+        "failed": "The setting could not be saved."
+      },
       "installed_by": "Installed by",
       "enabled": "Enabled",
       "disabled": "Disabled",
@@ -893,7 +900,8 @@
         "generating": "Generating …",
         "view_source": "View source",
         "close": "Close",
-        "error": "Plugin could not be generated."
+        "error": "Plugin could not be generated.",
+        "not_feasible": "No matching data source is available for this description. Nothing was saved."
       },
       "editor": {
         "title": "Edit plugin",

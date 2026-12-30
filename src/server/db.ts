@@ -1977,6 +1977,9 @@ export async function initDatabase() {
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_oauth_refresh_skew_s INTEGER;
       -- Grenze fuer den Plugin-Speicher in Bytes (NULL = unbegrenzt).
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS ui_plugin_storage_limit_bytes INTEGER;
+      -- CRM-Werkzeuge fuer UI-Plugins — Lesen (NULL = an) und Schreiben (NULL = aus).
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS ui_plugin_crm_read_tools_enabled BOOLEAN;
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS ui_plugin_crm_write_tools_enabled BOOLEAN;
 
       -- C.7 (Plan 2026-08-19): Chatprofile — benannte Tool-Sets pro Chat
       CREATE TABLE IF NOT EXISTS sys_mcp_chat_profiles (

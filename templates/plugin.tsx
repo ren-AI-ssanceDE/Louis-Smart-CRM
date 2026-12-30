@@ -1,4 +1,4 @@
-// Louis UI-Plugin — Vorlage (UI-Plugin-SDK nach Vorbild).
+// Louis UI-Plugin — Vorlage (UI-Plugin-SDK nach Agent-Vorbild).
 //
 // Verwendung:
 //   1. Kopiere diese Datei in das Plugin-Verzeichnis (Standard: ./plugins,
@@ -13,6 +13,11 @@
 // wird abgewiesen, wenn das Werkzeug für die Oberfläche nicht freigegeben ist. Aktivierte
 // Plugins laufen mit vollem Code-Vertrauen (keine Sandbox); Sicherheit über Opt-in +
 // Capability-Deklaration + Consent + Herkunft.
+//
+// CRM-Daten: Die CRM-eigenen Werkzeuge stehen unter dem Servernamen "Louis CRM" bereit
+// (z. B. ctx.callTool("Louis CRM", "crm_list_invoices", { limit: 50 })). Lesen und Schreiben
+// sind zwei getrennte Freigaben in den Erweiterungs-Einstellungen (Standard: Lesen frei,
+// Schreiben gesperrt); zusaetzlich Aktivierung + Zustimmung der Erweiterung.
 
 import { register, Card, Button, Input, useState, parseToolResult } from "louis-plugin-sdk";
 import type { PluginComponentProps } from "louis-plugin-sdk";

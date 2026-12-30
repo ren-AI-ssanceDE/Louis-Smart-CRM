@@ -873,6 +873,13 @@
         "failed": "Grenze konnte nicht gespeichert werden.",
         "unavailable": "Keine Konfiguration vorhanden."
       },
+      "crm_tools": {
+        "title": "CRM-Werkzeuge für Erweiterungen",
+        "hint": "Gilt für Firmen, Kontakte, Rechnungen, Angebote, Kanban, Vault, Notizen und Vorlagen. Jede Erweiterung braucht zusätzlich Aktivierung und Zustimmung.",
+        "read": "CRM-Daten lesen erlauben",
+        "write": "CRM-Daten ändern erlauben",
+        "failed": "Einstellung konnte nicht gespeichert werden."
+      },
       "installed_by": "Installiert von",
       "enabled": "Aktiviert",
       "disabled": "Deaktiviert",
@@ -893,7 +900,8 @@
         "generating": "Generierung läuft …",
         "view_source": "Quelle ansehen",
         "close": "Schließen",
-        "error": "Plugin konnte nicht generiert werden."
+        "error": "Plugin konnte nicht generiert werden.",
+        "not_feasible": "Für diese Beschreibung ist keine passende Datenquelle verfügbar. Es wurde nichts gespeichert."
       },
       "editor": {
         "title": "Plugin bearbeiten",

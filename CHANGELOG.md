@@ -2,6 +2,11 @@
 
 Alle wesentlichen Änderungen pro Version. Format basiert auf [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.4] — 2026-12-30
+
+- **Erweiterungen:** Die CRM-Funktionen stehen jetzt auch eigenen Oberflächen zur Verfügung — Lesen und Schreiben lassen sich getrennt freigeben, und der Builder weist darauf hin, wenn für eine Anfrage keine passende Datenquelle verfügbar ist.
+- **Erweiterungen:** Die Rechnungsliste reicht Datum und Betrag wieder korrekt durch — Monats-Auswertungen in eigenen Oberflächen zeigen dadurch vollständige Beträge über alle Monate statt leerer Einträge.
+
 ## [2.2.3] — 2026-12-29
 
 - **Bedienung:** Der Verwaltungsbereich ist jetzt vollständig zweisprachig. Alle Beschriftungen, Menüpunkte und Formulare folgen durchgängig der gewählten Sprache (Deutsch/Englisch) — zuvor blieben einzelne Bereiche unübersetzt.
