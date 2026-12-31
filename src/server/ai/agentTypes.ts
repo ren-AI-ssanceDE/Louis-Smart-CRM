@@ -30,6 +30,12 @@ export interface AgentPipelineContext {
   systemPrefix?: string;
   temporalAnchor?: string;
   allowedDomains?: ToolDomain[];
+  // Sub-Agent: explizite Tool-Freigabe (delegate_subtask.required_tools) —
+  // gewinnt über allowedDomains; NULL/leer = Domänen-Logik.
+  allowedToolNames?: string[];
+  // MCP-Tools, die (zusätzlich zum Basis-Set) nativ deklariert werden — wächst
+  // über Iterationen, wenn der Agent search_mcp_tools aufruft (on-demand).
+  activatedMcpToolNames?: Set<string>;
   // C.7 (Plan 2026-08-19): aktive Chat-Session → Chatprofil-Filter für MCP-Tools
   sessionId?: string;
   skillSuggestion?: {

@@ -574,12 +574,14 @@ export const MCP_TOOLS_CATALOG = [
   },
   {
     name: "vault_write",
-    description: "Schreibt ein Dokument in den INTERNEN Wissensvault (knowledge_data_vault) — NICHT der Obsidian-Vault",
+    description: "Speichert einen Inhalt aus einem beliebigen Kanal (Wetter, Projektstatus, E-Mail, Kalender, Dokument, MCP-Daten) als Datei. Ohne Zuordnung in den INTERNEN Wissensvault (knowledge_data_vault); mit associated_company_id/associated_contact_id als Unternehmens-/Kontakt-Datei. Text-/Web-Formate (.md, .txt, .json, .csv, .html) werden indexiert; PDF wird als Datei abgelegt.",
     inputSchema: {
       type: "object",
       properties: {
-        file_name: { type: "string", description: "Dateiname (z. B. notizen.md)" },
-        content: { type: "string", description: "Textinhalt" }
+        file_name: { type: "string", description: "Dateiname mit Endung .md, .txt, .json, .csv, .html oder .pdf" },
+        content: { type: "string", description: "Inhalt als Text/JSON/HTML; bei .pdf als Base64" },
+        associated_company_id: { type: "string", description: "Optional: UUID des Unternehmens — speichert als Unternehmens-Datei" },
+        associated_contact_id: { type: "string", description: "Optional: UUID des Kontakts — speichert als Kontakt-Datei" }
       },
       required: ["file_name", "content"]
     }

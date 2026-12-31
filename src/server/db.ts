@@ -2155,6 +2155,8 @@ export async function initDatabase() {
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_refresh_interval_s INTEGER DEFAULT NULL;
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS subtask_timeout_s INTEGER DEFAULT NULL;
       ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS subtask_max_parallel INTEGER DEFAULT NULL;
+      --MCP-Basis-Set: Tools, die ohne Suche nativ deklariert werden (NULL = kleine Lese-Basis, [] = rein on-demand)
+      ALTER TABLE sys_integrations_louis_ai_config ADD COLUMN IF NOT EXISTS mcp_base_tool_names JSONB DEFAULT NULL;
 
       --Task 7 (B2): Token-Metriken pro Agent-Lauf (Admin-Ansicht „Token-Verbrauch")
       CREATE TABLE IF NOT EXISTS sys_louis_ai_agent_runs (

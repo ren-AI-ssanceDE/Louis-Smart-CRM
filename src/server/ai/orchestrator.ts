@@ -12,6 +12,7 @@ import { registerChatRun, markChatRunEnded } from "./liveStatusRegistry.js";
 // Nur Laufzeit-Funktionsimport — knowledge.ts importiert orchestrator nur
 // type-only (Z.14), daher kein Laufzeit-Zyklus.
 import { detectTriggerFromText } from "./tools/knowledge.js";
+import { DEFAULT_MCP_BASE_TOOL_NAMES } from "./mcpToolSearch.js";
 import { AgentPipelineContext, AgentAttachmentContext, AgentUserMemory, ToolDomain } from "./agentTypes.js";
 import { 
   executeWebSearch, 
@@ -357,6 +358,40 @@ export async function getTenantAiConfig(tenantId: string): Promise<TenantAiConfi
     subtask_timeout_s: null,
     subtask_max_parallel: null
   };
+}
+
+/**
+ * Liest das MCP-Basis-Set (Tools, die ohne vorherige Suche nativ deklariert
+ * werden) aus der Konfiguration. NULL = Backend-Default (kleine Lese-Basis);
+ * leeres Array = bewusst KEIN Basis-Set (rein on-demand). Eigene Prozedur für
+ * genau diese Spalte — der Wert wird nur an einer Stelle gebraucht.
+ */
+export async function getMcpBaseToolNames(tenantId: string): Promise<string[]> {
+  try {
+    if (isUsingFallback) {
+      const list = fallbackStore.louisAiConfig || [];
+      const record = list.find((c) => c.tenant_id === tenantId) || list.find((c) => c.tenant_id === '1');
+      return resolveBaseToolNames((record as Record<string, unknown> | undefined)?.mcp_base_tool_names);
+    }
+    const res = await pool.query(
+      "SELECT mcp_base_tool_names FROM sys_integrations_louis_ai_config WHERE tenant_id = $1 OR tenant_id = '1' ORDER BY CASE WHEN tenant_id = $1 THEN 0 ELSE 1 END LIMIT 1",
+      [tenantId]
+    );
+    return resolveBaseToolNames(res.rows[0]?.mcp_base_tool_names);
+  } catch {
+    return [...DEFAULT_MCP_BASE_TOOL_NAMES];
+  }
+}
+
+function resolveBaseToolNames(value: unknown): string[] {
+  if (value === null || value === undefined) return [...DEFAULT_MCP_BASE_TOOL_NAMES];
+  try {
+    const arr = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!Array.isArray(arr)) return [...DEFAULT_MCP_BASE_TOOL_NAMES];
+    return arr.filter((x): x is string => typeof x === 'string');
+  } catch {
+    return [...DEFAULT_MCP_BASE_TOOL_NAMES];
+  }
 }
 
 /**

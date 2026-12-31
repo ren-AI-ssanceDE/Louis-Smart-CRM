@@ -5,7 +5,9 @@ import { validateProposalMathAndSchema, executeCritiqueLoop, ProposedState } fro
 import { workflowEventBus } from "./workflowEventBus.js";
 import { logAuditEvent, recordAgentRun, pool, isUsingFallback, fallbackStore, saveFallbackStore } from "../db.js";
 import { generateContentUniversal, getDeterministicTools } from "./geminiHelper.js";
-import { buildNativeTools, normalizeToolSchemas } from "./toolSchemas.js";
+import { buildNativeTools, buildNativeMcpTools, normalizeToolSchemas } from "./toolSchemas.js";
+import { resolveSubAgentTools } from "./subAgentTools.js";
+import { searchMcpTools } from "./mcpToolSearch.js";
 import { ToolResult, createToolSuccess, createToolError } from "./tools/types.js";
 import {
   executeWebSearch,
@@ -52,7 +54,7 @@ import {
   executeVaultUpdate,
   executeVaultDelete
 } from "./tools.js";
-import { safeParseReActDecision, truncateResult, classifyIntentFastPath, detectWorkflowStartIntent, detectLearnWorkflowIntent, buildLearnWorkflowArgs } from "./orchestrator.js";
+import { safeParseReActDecision, truncateResult, classifyIntentFastPath, detectWorkflowStartIntent, detectLearnWorkflowIntent, buildLearnWorkflowArgs, getMcpBaseToolNames } from "./orchestrator.js";
 import { WorkflowLearnSuggestionSchema, SubTaskSpecSchema, VerifySubtaskArgsSchema, AskUserQuestionArgsSchema } from "../../lib/schemas.js";
 import { ModelUsageMetadata, ConversationMessage, GovernanceAction, SubTaskResult, TenantAiConfig } from "../../types.js";
 import { vaultToolKind, vaultWriteBaseName, VAULT_WRITE_ACTION_MAP } from "./vaultToolClassification.js";
@@ -478,6 +480,7 @@ export const SYSTEM_TOOL_CATALOG: DefinedToolDescriptor[] = [
  // P1-2: Alias sichtbar machen (Dispatch + Whitelist existierten bereits, Katalog-Eintrag fehlte)
   { name: "data_architect", desc: "'data_architect': Alias für 'crm_data_analyst' — Analysiert und aggregiert CRM-Entitäten (Synonym).", domain: 'CORE' },
   { name: "text_generator", desc: "'text_generator': Hochgradig konfigurierbare Text- & Branding-Engine.", domain: 'CORE' },
+  { name: "search_mcp_tools", desc: "'search_mcp_tools': Sucht externe MCP-Tools (Gmail, Kalender, Workspace, Obsidian, Wetter …) per Stichwort und aktiviert sie für den Aufruf. Query JSON: { query }. Nutze dieses Tool ZUERST, wenn du ein externes Tool brauchst — nur aktivierte Tools sind aufrufbar.", domain: 'CORE' },
   
   // CRM READ
   { name: "list_companies", desc: "'list_companies': Listet Unternehmen mit Paginierung & Fuzzy-Suche. Query JSON: { search, limit, offset }", domain: 'CRM_READ' },
@@ -510,7 +513,7 @@ export const SYSTEM_TOOL_CATALOG: DefinedToolDescriptor[] = [
   { name: "knowledge_search", desc: "'knowledge_search': Liest oder durchsucht Wissensdateien (Markdown .md, TXT, PDF, Word etc.) im INTERNEN Wissensvault (knowledge_data_vault). query = Suchbegriff oder Dateiname (Freitext, KEIN JSON). Alias: 'local_knowledge'.", domain: 'KNOWLEDGE' },
   { name: "list_knowledge_files", desc: "'list_knowledge_files': Listet hochgeladene Dateien des INTERNEN Wissensvaults (knowledge_data_vault) auf. Alias: 'list_vault_files'.", domain: 'KNOWLEDGE' },
  // G8 : Vault-Vollverwaltung (write/update/delete) — INTERNER Wissensvault (036: knowledge_*-Familie)
-  { name: "knowledge_write", desc: "'knowledge_write': Legt eine neue Datei im INTERNEN Wissensvault (knowledge_data_vault) an. Query JSON: { file_name, content, overwrite? } — nur .md/.txt/.json/.csv. Alias: 'vault_write'.", domain: 'KNOWLEDGE' },
+  { name: "knowledge_write", desc: "'knowledge_write': Speichert einen Inhalt aus einem beliebigen Kanal (Wetter, Projektstatus, E-Mail, Kalender, Dokument, MCP-Daten) als Datei. Query JSON: { file_name, content, overwrite?, associated_company_id?, associated_contact_id? } — Endungen .md/.txt/.json/.csv/.html/.pdf. Mit associated_company_id/associated_contact_id → Unternehmens-/Kontakt-Datei (erscheint in den Dateien des Unternehmens/Kontakts); ohne → Datei im INTERNEN Wissensvault (knowledge_data_vault). Text-/Web-Formate werden indexiert; PDF wird als Datei abgelegt. Alias: 'vault_write'.", domain: 'KNOWLEDGE' },
   { name: "knowledge_update", desc: "'knowledge_update': Aktualisiert den Inhalt einer Datei im INTERNEN Wissensvault (knowledge_data_vault, upsert). Query JSON: { file_name, content }. Alias: 'vault_update'.", domain: 'KNOWLEDGE' },
   { name: "knowledge_delete", desc: "'knowledge_delete': Löscht eine Datei aus dem INTERNEN Wissensvault (knowledge_data_vault). Query JSON: { file_name }. Alias: 'vault_delete'.", domain: 'KNOWLEDGE' },
   { name: "recall_sessions", desc: "'recall_sessions': Durchsucht vergangene KI-Sessions per Volltextsuche. query = Suchbegriff (Freitext, KEIN JSON).", domain: 'KNOWLEDGE' },
@@ -901,14 +904,29 @@ export class AgentRuntime {
     // Vollständiger, deterministisch sortierter Katalog — KEIN executed-/Intent-Filter (stabiler Cache-Prefix).
     // Zugelassene Verhaltensdifferenz: alle Tools bleiben gelistet; Schutz vor Redundanz = Duplicate-Block + Early-Exit-Direktive.
     // S9: Sub-Agent-Kontexte (allowedDomains gesetzt) erhalten NUR ihre Domänen-Tools minus SUBAGENT_CORE_EXCLUDED.
-    const rawCatalogTools = context.allowedDomains && context.allowedDomains.length > 0
-      ? getDynamicToolSet("ANALYSIS", context.userMessage, new Set(), context.allowedDomains)
-      : SYSTEM_TOOL_CATALOG;
-    const allCatalogTools = getDeterministicTools(
-      context.allowedDomains && context.allowedDomains.length > 0
-        ? rawCatalogTools.filter(t => !SUBAGENT_CORE_EXCLUDED.has(t.name))
-        : rawCatalogTools
+    // Sub-Agent mit expliziter required_tools-Liste (allowedToolNames) → EXAKT diese Tools (Katalog + MCP).
+    const exactToolSet = resolveSubAgentTools(
+      context.allowedToolNames,
+      SYSTEM_TOOL_CATALOG,
+      mcpDiscoveredTools.map((t) => t.normalized_tool_name),
+      SUBAGENT_CORE_EXCLUDED
     );
+    // Haupt-Agent: Aktivierungs-Set (Basis-Set) einmal initialisieren; wächst im
+    // Loop, wenn search_mcp_tools weitere Tools aktiviert. Sub-Agents (exactToolSet)
+    // nutzen weiterhin nur ihre required_tools-Freigabe.
+    if (!exactToolSet && !context.activatedMcpToolNames) {
+      context.activatedMcpToolNames = new Set(await getMcpBaseToolNames(context.tenantId));
+    }
+    let rawCatalogTools: DefinedToolDescriptor[];
+    if (exactToolSet) {
+      rawCatalogTools = exactToolSet.catalogTools;
+    } else if (context.allowedDomains && context.allowedDomains.length > 0) {
+      rawCatalogTools = getDynamicToolSet("ANALYSIS", context.userMessage, new Set(), context.allowedDomains)
+        .filter((t) => !SUBAGENT_CORE_EXCLUDED.has(t.name));
+    } else {
+      rawCatalogTools = SYSTEM_TOOL_CATALOG;
+    }
+    const allCatalogTools = getDeterministicTools(rawCatalogTools);
     // 063 P1-1: Text-Liste gestrafft — Name + Kurzbeschreibung (80 Zeichen).
     // Die nativen Tool-Deklarationen (tools-Parameter) liefern die vollen
     // Schemata; die Text-Liste dient nur der Tool-Erkennung + Ehrlichkeits-Regel.
@@ -921,7 +939,8 @@ export class AgentRuntime {
       .join("\n");
 
     const mcpToolsStr = mcpDiscoveredTools.length > 0
-      ? "\n## Connected MCP External Tools:\n" + mcpDiscoveredTools
+      ? "\n## Connected MCP External Tools (on-demand):\n" +
+        "Diese externen Tools sind verfügbar, aber nur die AKTIVIERTEN sind aufrufbar. Rufe zuerst 'search_mcp_tools' mit einem Stichwort auf (z. B. 'gmail', 'kalender', 'wetter', 'obsidian'), um die passenden Tools zu aktivieren — erst danach sind sie aufrufbar.\n" + mcpDiscoveredTools
           .map((t, idx) => {
             let paramStr = "";
             const schema = t.input_schema as Record<string, unknown> | undefined;
@@ -1365,8 +1384,14 @@ ${context.attachments && context.attachments.length > 0 ? `\n## Angehängte Date
         // safeParseReActDecision als native Calls erwartet, stehen aber nicht im Katalog)
  // Phase 1 (#8): Schema-Normalisierung — doppelt gewrappte Tool-Schemas
         // unwrappen, bevor sie an den Provider gehen (DeepSeek-HTTP-400-Schutz).
+        // Parität: nur aktivierte MCP-Tools nativ deklarieren (Sub-Agent =
+        // required_tools-Freigabe; Haupt-Agent = Basis-Set + search_mcp_tools).
+        const declaredMcpTools = exactToolSet
+          ? mcpDiscoveredTools.filter((t) => exactToolSet.mcpToolNames.has(t.normalized_tool_name))
+          : mcpDiscoveredTools.filter((t) => (context.activatedMcpToolNames ?? new Set<string>()).has(t.normalized_tool_name));
         const nativeToolDecls = useNativeTools ? normalizeToolSchemas([
           ...buildNativeTools(allCatalogTools),
+          ...buildNativeMcpTools(declaredMcpTools),
           // gelernte Workflows ALS NATIVE TOOLS deklarieren —
           // vorher nur Prompt-Text → im strikt nativen Modus nicht aufrufbar → Louis
           // halluzinierte "wurde gestartet". Dispatch (workflow_-Prefix) + Executor
@@ -2010,6 +2035,7 @@ ${toolTrace}`;
           aiConfig: context.aiConfig,
           history: [],
           allowedDomains: ["CORE", "CRM_READ", "KNOWLEDGE"],
+          allowedToolNames: task.required_tools,
           thoughtLog: [],
           toolResults: [],
           currentIteration: 0,
@@ -2601,6 +2627,16 @@ ${toolTrace}`;
       result = await executeListInvoices(context.tenantId, toolQuery);
     } else if (toolName === "crm_data_analyst" || toolName === "data_architect") {
       result = await executeCrmDataAnalyst(context.tenantId, toolQuery);
+    } else if (toolName === "search_mcp_tools") {
+      // Parität: MCP-Tools on-demand suchen + für die Folge-Iteration aktivieren.
+      const available = await McpClientEngine.listToolsForLouis(context.tenantId);
+      const matches = searchMcpTools(toolQuery, available);
+      if (!context.activatedMcpToolNames) context.activatedMcpToolNames = new Set<string>();
+      for (const m of matches) context.activatedMcpToolNames.add(m.normalized_tool_name);
+      result = matches.length > 0
+        ? "Gefundene MCP-Tools (aktiviert, im nächsten Schritt aufrufbar):\n" +
+          matches.map((m) => `- ${m.normalized_tool_name}: ${m.description || m.original_tool_name}`).join("\n")
+        : `Keine MCP-Tools zu "${toolQuery}" gefunden. Kategorien: Gmail, Kalender, Workspace, Obsidian, Wetter.`;
     } else if (toolName === "learn_workflow") {
       // 061 P1-2: source_text (Original-User-Prompt) mitgeben — bei fehlender/
       // inkonsistenter tool_chain_sequence extrahiert learn_workflow die Schritte
@@ -3068,6 +3104,7 @@ export async function runSubTasksStandalone(
       aiConfig: config,
       history: [],
       allowedDomains: ["CORE", "CRM_READ", "KNOWLEDGE"],
+      allowedToolNames: task.required_tools,
       thoughtLog: [],
       toolResults: [],
       currentIteration: 0,

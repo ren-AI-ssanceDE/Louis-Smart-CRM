@@ -2,6 +2,12 @@
 
 Alle wesentlichen Änderungen pro Version. Format basiert auf [Keep a Changelog](https://keepachangelog.com/).
 
+## [2.2.5] — 2026-12-31
+
+- **Erweiterungen:** Inhalte aus jedem Kanal — Wetter, Projektstatus, E-Mail, Kalender, Dokument oder beliebige MCP-Daten — lassen sich zentral als Datei im Wissensvault, beim Unternehmen oder beim Kontakt speichern. Text-/Web-Formate werden durchsuchbar indexiert, PDFs als Datei abgelegt.
+- **Erweiterungen:** Louis AI findet die passenden MCP-Werkzeuge für eine Anfrage gezielt (Suche und Basis-Set statt aller Werkzeuge auf einmal).
+- **Sicherheit:** Security Policy mit privatem Meldeweg für Sicherheitsmeldungen.
+
 ## [2.2.4] — 2026-12-30
 
 - **Erweiterungen:** Die CRM-Funktionen stehen jetzt auch eigenen Oberflächen zur Verfügung — Lesen und Schreiben lassen sich getrennt freigeben, und der Builder weist darauf hin, wenn für eine Anfrage keine passende Datenquelle verfügbar ist.

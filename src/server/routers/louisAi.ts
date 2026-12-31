@@ -40,7 +40,7 @@ import {
   AgentQuestionFullSchema,
   AnswerQuestionSchema
 } from "../../lib/schemas.js";
-import { runLouisAiFlow, getTenantAiConfig } from "../ai/orchestrator.js";
+import { runLouisAiFlow, getTenantAiConfig, getMcpBaseToolNames } from "../ai/orchestrator.js";
 import { getChatRunStatus } from "../ai/liveStatusRegistry.js";
 import { scheduleBackgroundCompression, supportsNativeCompaction, waitForCompressionLock, resolveRotatedSessionId, forgetSessionRotationByChild } from "../ai/contextCompressor.js";
 // C.7 (Plan 2026-08-19): Chatprofile — Wechsel-Sperre + Default-Profil für neue Sessions
@@ -740,6 +740,54 @@ export const louisAiRouter = router({
       return { success: true };
     }),
 
+  getMcpBaseToolNames: protectedProcedure
+    .output(z.object({ base_tool_names: z.array(z.string()) }))
+    .query(async ({ ctx }) => {
+      const tenantId = ctx.tenantId ?? "1";
+      return { base_tool_names: await getMcpBaseToolNames(tenantId) };
+    }),
+
+  setMcpBaseToolNames: protectedProcedure
+    .input(z.object({ base_tool_names: z.array(z.string()) }))
+    .output(z.object({ success: z.boolean() }))
+    .mutation(async ({ input, ctx }) => {
+      const tenantId = ctx.tenantId ?? "1";
+      if (isUsingFallback) {
+        if (!fallbackStore.louisAiConfig) fallbackStore.louisAiConfig = [];
+        const existing = fallbackStore.louisAiConfig.find((c) => c.tenant_id === tenantId);
+        if (existing) {
+          (existing as LouisAiConfig & { mcp_base_tool_names?: string[] }).mcp_base_tool_names = input.base_tool_names;
+        } else {
+          fallbackStore.louisAiConfig.push({
+            id_uuid: uuidv4(),
+            tenant_id: tenantId,
+            provider_type: "ollama",
+            model_name: "llama3",
+            mcp_base_tool_names: input.base_tool_names,
+            created_at_utc: new Date().toISOString(),
+            updated_at_utc: new Date().toISOString()
+          } as LouisAiConfig & { mcp_base_tool_names?: string[] });
+        }
+        saveFallbackStore();
+      } else {
+        await pool.query(
+          `INSERT INTO sys_integrations_louis_ai_config (id_uuid, tenant_id, provider_type, model_name, mcp_base_tool_names)
+           VALUES ($1, $2, 'ollama', 'llama3', $3::jsonb)
+           ON CONFLICT (tenant_id)
+           DO UPDATE SET mcp_base_tool_names = EXCLUDED.mcp_base_tool_names, updated_at_utc = CURRENT_TIMESTAMP`,
+          [uuidv4(), tenantId, JSON.stringify(input.base_tool_names)]
+        );
+      }
+      await logAuditEvent({
+        tenantId,
+        eventType: "UPDATE",
+        entityType: "settings",
+        actorIdentity: "human",
+        eventDetails: "LOUIS AI MCP base tool set updated."
+      });
+      return { success: true };
+    }),
+
  // Task 7 (B2): Token-Metriken-Statistik (Admin-Ansicht „Token-Verbrauch")
   getTokenUsageStats: protectedProcedure
     .input(z.object({ days: z.number().int().min(1).max(90).default(14) }).optional())
@@ -1337,7 +1385,7 @@ export const louisAiRouter = router({
         let recipient = String(pState.recipient_email_address || pState.recipient || pState.to || "").trim();
         const invoiceId = pState.invoice_id && pState.invoice_id !== 'null' ? String(pState.invoice_id).trim() : undefined;
 
-        // Empfänger-Auflösung zentral (): Rechnung → Kontakt → Firma.
+        // Empfänger-Auflösung zentral Rechnung → Kontakt → Firma.
         // Kein Ausweichen auf fremde Kontakte, kein stilles Umleiten an den Absender.
         if (!recipient || !recipient.includes("@")) {
           const resolution = await resolveRecipientEmail({

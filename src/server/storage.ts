@@ -106,6 +106,7 @@ export function mimeTypeFromFilename(filename: string): string {
     case '.json': return 'application/json';
     case '.csv': return 'text/csv';
     case '.xml': return 'text/xml';
+    case '.html': return 'text/html';
     case '.pdf': return 'application/pdf';
     case '.png': return 'image/png';
     case '.jpg':

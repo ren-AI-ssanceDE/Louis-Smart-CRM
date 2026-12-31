@@ -12,7 +12,7 @@ import { SessionRecallHit } from "../../../types.js";
 import { workflowExecutor } from "../workflowExecutor.js";
 import { evaluateGovernanceRules } from "../governance.js";
 import type { WorkflowRunOutcome, WorkflowStepResult } from "../orchestrator.js";
-import { ingestFileToRag } from "../../storage.js";
+import { ingestFileToRag, getEntityStoragePath } from "../../storage.js";
 import { performHybridSearch } from "../ragSearch.js";
 
 /**
@@ -2359,13 +2359,51 @@ function vaultRootFor(tenantId: string): string {
 function sanitizeVaultFileName(name: string): string {
   const base = path.basename(String(name || "").trim());
   if (!base || base === "." || base === "..") throw new Error("Ungültiger Dateiname.");
-  if (!/\.(md|txt|json|csv)$/i.test(base)) throw new Error("Nur .md, .txt, .json oder .csv Dateien erlaubt.");
+  if (!/\.(md|txt|json|csv|html|pdf)$/i.test(base)) throw new Error("Nur .md, .txt, .json, .csv, .html oder .pdf Dateien erlaubt.");
   return base;
 }
 
 /**
+ * Löst den Anzeigenamen einer Firma/eines Kontakts per ID auf (Fallback + DB).
+ * Liefert null, wenn die ID nicht existiert oder keinem Mandanten zugeordnet ist.
+ */
+async function resolveEntityName(
+  type: "company" | "contact",
+  id: string,
+  tenantId: string
+): Promise<string | null> {
+  if (isUsingFallback || !pool) {
+    if (type === "company") {
+      const found = (fallbackStore.companies || []).find(
+        (c) => c.id_uuid === id && (c.tenant_id === tenantId || c.tenant_id === "1")
+      );
+      return found?.full_legal_name || null;
+    }
+    const found = (fallbackStore.contacts || []).find(
+      (c) => c.id_uuid === id && (c.tenant_id === tenantId || c.tenant_id === "1")
+    );
+    return found?.full_legal_name || null;
+  }
+  if (type === "company") {
+    const res = await pool.query<{ full_legal_name: string }>(
+      "SELECT full_legal_name FROM core_registry_companies WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1') LIMIT 1",
+      [id, tenantId]
+    );
+    return res.rows.length > 0 ? (String(res.rows[0].full_legal_name || "") || null) : null;
+  }
+  const res = await pool.query<{ full_legal_name: string }>(
+    "SELECT full_legal_name FROM core_registry_contacts WHERE id_uuid = $1 AND (tenant_id = $2 OR tenant_id = '1') LIMIT 1",
+    [id, tenantId]
+  );
+  return res.rows.length > 0 ? (String(res.rows[0].full_legal_name || "") || null) : null;
+}
+
+/**
  * G8: vault_write — legt eine neue Datei im Wissensvault an.
- * Query JSON: { file_name, content, overwrite?: boolean } — überschreibt nur mit overwrite=true.
+ * Query JSON: { file_name, content, overwrite?: boolean, associated_company_id?, associated_contact_id? }.
+ * Ohne Firmen-/Kontakt-ID → interner Wissensvault (knowledge_data_vault).
+ * Mit associated_company_id / associated_contact_id → Datei liegt im Firmen-/Kontakt-Verzeichnis,
+ * wird als scope='company'/'contact' RAG-indexiert und erscheint in der Unternehmens-/Kontakt-Dateiansicht.
  */
 export async function executeVaultWrite(
   tenantId: string,
@@ -2379,22 +2417,65 @@ export async function executeVaultWrite(
     if (!content.trim()) throw new Error("content darf nicht leer sein.");
     const overwrite = Boolean(raw.overwrite);
 
-    const dir = vaultRootFor(tenantId);
+    const companyId = String(raw.associated_company_id || "").trim() || undefined;
+    const contactId = String(raw.associated_contact_id || "").trim() || undefined;
+
+    let dir: string;
+    let scope: "company" | "contact" | "global" = "global";
+    let associatedId: string | undefined;
+
+    if (companyId) {
+      const companyName = await resolveEntityName("company", companyId, tenantId);
+      if (!companyName) {
+        return createToolError(`Fehler im Tool 'vault_write': Unternehmen mit ID '${companyId}' nicht gefunden.`);
+      }
+      dir = getEntityStoragePath("companies", companyId, companyName, tenantId);
+      scope = "company";
+      associatedId = companyId;
+    } else if (contactId) {
+      const contactName = await resolveEntityName("contact", contactId, tenantId);
+      if (!contactName) {
+        return createToolError(`Fehler im Tool 'vault_write': Kontakt mit ID '${contactId}' nicht gefunden.`);
+      }
+      dir = getEntityStoragePath("contacts", contactId, contactName, tenantId);
+      scope = "contact";
+      associatedId = contactId;
+    } else {
+      dir = vaultRootFor(tenantId);
+    }
+
     fs.mkdirSync(dir, { recursive: true });
     const filePath = path.join(dir, fileName);
     if (fs.existsSync(filePath) && !overwrite) {
       throw new Error(`Datei '${fileName}' existiert bereits. Nutze overwrite: true zum Überschreiben.`);
     }
-    fs.writeFileSync(filePath, content, "utf8");
+    const isPdf = /\.pdf$/i.test(fileName);
+    if (isPdf) {
+      // PDF: als Datei ablegen (Base64 → Bytes); RAG-Chunks entfallen automatisch, weil isTextBasedFile('.pdf') false ist.
+      fs.writeFileSync(filePath, Buffer.from(content, "base64"));
+    } else {
+      fs.writeFileSync(filePath, content, "utf8");
+    }
+
+    // Unternehmens-/Kontakt-Datei über den zentralen Ingest-Pfad indexieren (Metadata + RAG-Chunks).
+    if (scope !== "global" && associatedId) {
+      await ingestFileToRag(filePath, fileName, tenantId, scope, associatedId, actor);
+    }
 
     try {
-      await logAuditEvent({ tenantId, eventType: "VAULT_WRITE", entityType: "vault_file", entityId: fileName, eventDetails: `AI vault_write: ${fileName} (${content.length} Zeichen)`, actorIdentity: actor });
+      await logAuditEvent({ tenantId, eventType: "VAULT_WRITE", entityType: "vault_file", entityId: fileName, eventDetails: `AI vault_write: ${fileName} (${content.length} Zeichen)${scope !== "global" ? `, scope=${scope}` : ""}`, actorIdentity: actor });
     } catch (e) {
       console.warn("Failed to log VAULT_WRITE event:", e);
     }
 
+    const message = scope === "company"
+      ? `Erfolg! Datei '${fileName}' als Unternehmens-Datei gespeichert (${content.length} Zeichen).`
+      : scope === "contact"
+        ? `Erfolg! Datei '${fileName}' als Kontakt-Datei gespeichert (${content.length} Zeichen).`
+        : `Erfolg! Datei '${fileName}' im Wissensvault angelegt (${content.length} Zeichen).`;
+
     return createToolSuccess({
-      message: `Erfolg! Datei '${fileName}' im Wissensvault angelegt (${content.length} Zeichen).`,
+      message,
       file_name: fileName,
       path: filePath
     });

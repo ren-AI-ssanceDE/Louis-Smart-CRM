@@ -109,16 +109,17 @@ export const TOOL_PARAMETERS: Record<string, ToolJsonSchema> = {
  // P1: knowledge_*-Familie (interne Wissensvault-Tools) — Alias-Schemas
   knowledge_search: queryOnly("Suchbegriff oder Dateiname im Vault (INTERNER Wissensvault)"),
   list_knowledge_files: queryOnly("optional: Filter (Kategorie) oder leerer String"),
-  knowledge_write: queryOnly("Datei-Daten als JSON: { file_name, content, overwrite? } — nur .md/.txt/.json/.csv"),
+  knowledge_write: queryOnly("Datei-Daten als JSON: { file_name, content, overwrite?, associated_company_id?, associated_contact_id? } — Endungen .md/.txt/.json/.csv/.html/.pdf. Mit associated_company_id → Unternehmens-Datei; mit associated_contact_id → Kontakt-Datei; ohne → interner Wissensvault; PDF wird als Datei abgelegt"),
   knowledge_update: queryOnly("Datei-Daten als JSON: { file_name, content }"),
   knowledge_delete: queryOnly("Dateiname als JSON: { file_name }"),
   local_knowledge: queryOnly("Suchbegriff oder Dateiname im Vault (Alias: knowledge_search)"),
   list_vault_files: queryOnly("optional: Filter (Kategorie) oder leerer String (Alias: list_knowledge_files)"),
  // G8 : Vault-Vollverwaltung
-  vault_write: queryOnly("Datei-Daten als JSON: { file_name, content, overwrite? } — nur .md/.txt/.json/.csv (Alias: knowledge_write)"),
+  vault_write: queryOnly("Datei-Daten als JSON: { file_name, content, overwrite?, associated_company_id?, associated_contact_id? } — Endungen .md/.txt/.json/.csv/.html/.pdf (Alias: knowledge_write)"),
   vault_update: queryOnly("Datei-Daten als JSON: { file_name, content } (Alias: knowledge_update)"),
   vault_delete: queryOnly("Dateiname als JSON: { file_name } (Alias: knowledge_delete)"),
   recall_sessions: queryOnly("Suchbegriff als Freitext (z. B. 'Zahlungsbedingungen'); optional limit/offset als JSON: { limit, offset }"),
+  search_mcp_tools: queryOnly("Suchbegriff für externe MCP-Tools (z. B. 'mails', 'gmail', 'kalender', 'wetter') — liefert passende Tools und aktiviert sie für den Aufruf"),
   vault_search: queryOnly("Suchbegriff als Freitext (z. B. 'Willkommen'); KEIN JSON-Objekt — optional limit als Zahl"),
   vault_read: queryOnly("Dateipfad als Pfad-String (z. B. '_louis/Willkommen.md'); KEIN JSON-Objekt"),
   update_memory: {
@@ -363,4 +364,43 @@ export function normalizeToolSchemas(tools: NativeToolDeclaration[]): NativeTool
     }
     return tool;
   });
+}
+
+// ---------------------------------------------------------------------------
+// MCP-Tools als native Funktionsdeklarationen:
+// mappt { normalized_tool_name, description, input_schema } auf das
+// OpenAI-/Gemini-Format ({ type: "function", function: { name, description,
+// parameters } }). Das input_schema ist bei der Discovery bereits normalisiert
+// (unwrapWrappedSchema) — hier wird es nur von $schema befreit und auf ein
+// sauberes ToolJsonSchema reduziert (Null/leer → { type: "object" }).
+// Deterministisch sortiert nach Namen (stabiler Cache-Prefix).
+// ---------------------------------------------------------------------------
+export function buildNativeMcpTools(
+  tools: Array<{ normalized_tool_name: string; description?: string | null; original_tool_name: string; input_schema?: unknown }>
+): NativeToolDeclaration[] {
+  return [...tools]
+    .sort((a, b) => a.normalized_tool_name.localeCompare(b.normalized_tool_name))
+    .map((t) => ({
+      type: "function" as const,
+      function: {
+        name: t.normalized_tool_name,
+        description: t.description || t.normalized_tool_name,
+        parameters: normalizeMcpSchema(t.input_schema)
+      }
+    }));
+}
+
+function normalizeMcpSchema(input_schema: unknown): ToolJsonSchema {
+  if (input_schema && typeof input_schema === "object" && !Array.isArray(input_schema)) {
+    const raw = input_schema as Record<string, unknown>;
+    const result: ToolJsonSchema = { type: "object" };
+    if (typeof raw.description === "string") result.description = raw.description;
+    if (raw.properties && typeof raw.properties === "object" && !Array.isArray(raw.properties)) {
+      result.properties = raw.properties as Record<string, unknown>;
+    }
+    if (Array.isArray(raw.required)) result.required = raw.required as string[];
+    if (typeof raw.additionalProperties === "boolean") result.additionalProperties = raw.additionalProperties;
+    return result;
+  }
+  return { type: "object" };
 }

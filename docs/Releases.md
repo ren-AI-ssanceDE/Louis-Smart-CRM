@@ -1,3 +1,9 @@
+## 🚀 Release v2.2.5: Inhalte aus jedem Kanal zentral im CRM ablegen
+
+Mit **2.2.5** kann Louis AI Inhalte aus jedem angebundenen Kanal — Wetter, Projektstatus, E-Mail, Kalender, Dokument oder beliebige MCP-Daten — als Datei im Wissensvault, beim Unternehmen oder beim Kontakt speichern. Was durchsuchbar ist, wird indexiert; PDFs werden als Datei abgelegt.
+
+**Was sich verbessert:** Inhalte aus beliebigen Kanälen lassen sich jetzt direkt beim passenden Unternehmen oder Kontakt ablegen — statt nur im internen Vault zu liegen. Außerdem findet Louis AI die passenden MCP-Werkzeuge gezielt statt alle auf einmal zu laden.
+
 ## 🚀 Release v2.2.4: CRM-Funktionen für eigene Oberflächen
 
 Mit **2.2.4** stehen die CRM-Funktionen auch eigenen Oberflächen zur Verfügung: Lesen und Schreiben lassen sich getrennt freigeben, und der Builder weist darauf hin, wenn keine passende Datenquelle verfügbar ist. Außerdem reicht die Rechnungsliste Datum und Betrag wieder korrekt durch.

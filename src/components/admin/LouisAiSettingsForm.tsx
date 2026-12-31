@@ -515,6 +515,24 @@ export const LouisAiSettingsForm = () => {
     }
   });
 
+  // MCP-Basis-Set (W1-c): eigene Lese-/Schreib-Prozedur (Regel 12, „ein Wert nur ein Bereich")
+  const [mcpBaseText, setMcpBaseText] = useState("");
+  const { data: mcpBaseData } = trpc.getMcpBaseToolNames.useQuery();
+  const setMcpBaseMutation = trpc.setMcpBaseToolNames.useMutation({
+    onSuccess: () => toast.success(t('admin:ai_settings.mcp_base_saved', { defaultValue: 'MCP-Basis-Set gespeichert' })),
+    onError: (err) => toast.error(t('ai_settings_save_failed', { defaultValue: 'Fehler beim Speichern: ' }) + err.message)
+  });
+  useEffect(() => {
+    if (mcpBaseData?.base_tool_names) {
+      setMcpBaseText(mcpBaseData.base_tool_names.join('\n'));
+    }
+  }, [mcpBaseData]);
+  const saveMcpBase = () => {
+    setMcpBaseMutation.mutate({
+      base_tool_names: mcpBaseText.split('\n').map((s) => s.trim()).filter(Boolean)
+    });
+  };
+
   useEffect(() => {
     if (config) {
       setProviderType(config.provider_type);
@@ -2149,6 +2167,33 @@ export const LouisAiSettingsForm = () => {
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* MCP-Basis-Set (W1-c): Tools, die ohne Suche nativ deklariert werden */}
+          <div className="space-y-2">
+            <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest font-display">
+              {t('admin:ai_settings.mcp_base_label', { defaultValue: 'MCP-Basis-Set (Tools ohne Suche)' })}
+            </label>
+            <textarea
+              rows={5}
+              value={mcpBaseText}
+              onChange={(e) => setMcpBaseText(e.target.value)}
+              placeholder={t('admin:ai_settings.mcp_base_placeholder', { defaultValue: 'Ein normalisierter Tool-Name pro Zeile' })}
+              data-testid="mcp-base-tool-names"
+              className="w-full bg-primary-dark border border-white/5 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-accent-blue/40 transition-all font-mono"
+            />
+            <p className="text-[11px] text-slate-400 font-sans leading-tight">
+              {t('admin:ai_settings.mcp_base_desc', { defaultValue: 'Ein Tool-Name pro Zeile. Diese Tools sind ohne vorherige Suche aufrufbar. Leer = keine (rein on-demand); Standard = kleine Lese-Basis.' })}
+            </p>
+            <button
+              type="button"
+              onClick={saveMcpBase}
+              disabled={setMcpBaseMutation.isPending}
+              data-testid="mcp-base-save"
+              className="px-4 py-2 rounded-xl bg-accent-blue/20 text-accent-blue text-sm font-semibold hover:bg-accent-blue/30 transition-all disabled:opacity-50"
+            >
+              {t('admin:ai_settings.mcp_base_save', { defaultValue: 'MCP-Basis-Set speichern' })}
+            </button>
           </div>
 
           {/* P1: Audit-Log-Retention (leer = kein Auto-Prune, Regel 12) */}
