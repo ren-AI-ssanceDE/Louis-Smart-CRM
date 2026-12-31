@@ -35,6 +35,27 @@ function toWikiName(docFile) {
   return name + ".md";
 }
 
+// Alt-Seiten, die durch eine Readme ersetzt wurden und deshalb gelöscht werden dürfen.
+const DEPRECATED_PAGES = ["MCP.md"];
+
+// Manuelle Wiki-Seiten, die NIE gelöscht werden — auch wenn sie nicht aus einer Readme stammen.
+const PROTECTED_PAGES = new Set([
+  "Home.md",
+  "_Sidebar.md",
+  "Home",
+  "README.md",
+  "intro.md",
+  "Releases.md",
+  "voice.md",
+  "Security-Policy.md",
+]);
+const PROTECTED_PREFIXES = ["EN-"];
+
+function isProtectedPage(file) {
+  if (PROTECTED_PAGES.has(file)) return true;
+  return PROTECTED_PREFIXES.some((prefix) => file.startsWith(prefix));
+}
+
 // --- Englische Doku (docs/en/*.md) → Wiki-Seiten EN-<Titel>.md ----------------
 const EN_DIR = path.join(DOCS_DIR, "en");
 const REPO_WEB = "https://github.com/ren-AI-ssanceDE/Louis-Smart-CRM";
@@ -136,12 +157,11 @@ function main() {
     }
   }
 
-  // 3. Verwaiste Wiki-Seiten löschen (existieren nicht mehr als Readme)
-  //    Ausnahme: Home.md, _Sidebar.md (Wiki-Infrastruktur)
+  // 3. Veraltete Wiki-Seiten löschen — NUR Seiten aus der expliziten Alt-Liste.
+  //    Nie unbekannte/manuelle Seiten anfassen (EN-*, Security-Policy.md, Readme-Pflege).
   const wikiFiles = DRY ? [] : fs.readdirSync(WIKI_DIR).filter((f) => f.endsWith(".md"));
-  const activeWikiNames = new Set([...synced.map((s) => s.wikiName), ...enSynced.map((s) => s.wikiName)]);
-  const orphans = (DRY ? ["MCP.md"] : wikiFiles).filter(
-    (f) => !activeWikiNames.has(f) && f !== "Home.md" && f !== "_Sidebar.md" && f !== "Home"
+  const orphans = (DRY ? DEPRECATED_PAGES : wikiFiles).filter(
+    (f) => DEPRECATED_PAGES.includes(f) && !isProtectedPage(f)
   );
 
   console.log(`\n📄 ${synced.length} Readmes → Wiki (${DRY ? "geplant" : "kopiert"}):`);
